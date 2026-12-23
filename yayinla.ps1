@@ -38,5 +38,8 @@ $json = [ordered]@{ versionCode = $kod; versionName = $ad; notes = $Notlar; file
 $json
 if ($YalnizHazirla) { return }
 
+# Sürüm etiketi GitHub'daki son koda konur; gönderilmemiş kodla yayımlanırsa etiket yanlış koda işaret eder.
+$yerel = git -C $kok rev-parse HEAD; $uzak = (git -C $kok ls-remote origin refs/heads/main) -split '\s+' | Select-Object -First 1
+if ($yerel -ne $uzak -or (git -C $kok status --porcelain)) { throw 'Kod commit edilip GitHub''a gönderilmemiş; yayımlanmadı.' }
 & "$env:ProgramFiles\GitHub CLI\gh.exe" release create "v$ad" @yuklenecek "$cikti\surum.json" --repo $Depo --title "NOVA $ad" --notes-file "$cikti\notlar.md" --latest
 if ($LASTEXITCODE -ne 0) { throw 'GitHub yayını oluşturulamadı.' }
