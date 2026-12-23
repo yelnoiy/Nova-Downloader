@@ -1,0 +1,87 @@
+package com.nova.downloader
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import com.nova.downloader.analyzer.AnalysisState
+import com.nova.downloader.core.*
+import com.nova.downloader.database.*
+import com.nova.downloader.engine.LiveProgress
+import com.nova.downloader.image.Gallery
+import com.nova.downloader.image.ImageScreen
+import com.nova.downloader.settings.*
+import com.nova.downloader.ui.NovaTheme
+import com.nova.downloader.ui.nova
+import com.nova.downloader.video.VideoScreen
+import org.junit.*
+import org.junit.Assert.*
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+/** Her ekranı örnek veriyle çizer, temel etkileşimi dener ve görüntüsünü build/ekranlar altına koyar. */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [34], application = android.app.Application::class, qualifiers = "w400dp-h860dp-xhdpi")
+class ScreensTest {
+    @get:Rule val rule = createAndroidComposeRule<androidx.activity.ComponentActivity>()
+
+    private fun show(name: String, theme: ThemeMode = ThemeMode.DARK, content: @Composable () -> Unit) {
+        rule.mainClock.autoAdvance = false
+        rule.setContent { NovaTheme(theme) { Box(Modifier.fillMaxSize().background(nova.bg)) { content() } } }
+        rule.mainClock.advanceTimeBy(900)
+        save(name)
+    }
+    private fun save(name: String) = rule.runOnUiThread { rule.activity.shot(name) }
+    private fun d(id: Long, name: String, s: DownloadStatus, kind: MediaKind = MediaKind.VIDEO, q: String? = "1080p", err: String? = null, size: Long = 734_003_200) =
+        DownloadEntity(id, "https://a.com", "https://a.com", name, name, "Klasör", kind, if (kind == MediaKind.GALLERY) Transport.BUNDLE else Transport.HTTP, platform = if (kind == MediaKind.GALLERY) "Pixiv" else "Vimeo", quality = q, status = s, totalBytes = size, doneBytes = size / 3, error = err, finishedAt = 1_766_500_000_000 + id, fileUri = "content://x/$id", favorite = id == 11L)
+    private val active = listOf(d(1, "Big Buck Bunny [1080p].mp4", DownloadStatus.RUNNING), d(2, "Yaz Gecesi.zip", DownloadStatus.RUNNING, MediaKind.GALLERY, "12 görsel"), d(3, "Uzun bir belgesel adı ikinci satıra taşacak kadar uzun olsun [2160p].mkv", DownloadStatus.PAUSED, q = "2160p"), d(4, "Röportaj.mp3", DownloadStatus.QUEUED, MediaKind.AUDIO, "MP3"), d(5, "eski.mp4", DownloadStatus.FAILED, err = ErrorKind.EXPIRED.message))
+    private val live = mapOf(1L to LiveProgress(312_000_000, 734_003_200, 8_600_000), 2L to LiveProgress(5, 12, 1_200_000, bytes = 23_000_000))
+    private val done = listOf(d(11, "Sintel [1080p].mp4", DownloadStatus.DONE, MediaKind.MOVIE), d(12, "Çiçek_1.png", DownloadStatus.DONE, MediaKind.IMAGE, "2000×3000", size = 4_500_000), d(13, "ses kaydı.mp3", DownloadStatus.DONE, MediaKind.AUDIO, "MP3", size = 9_000_000))
+    private val storage = Storage(256_000_000_000, 61_000_000_000)
+    private val video = MediaAnalysis("https://v", MediaKind.VIDEO, "Dağların Ardında: Kuzey Rotası", "YouTube", "Gezgin Kanal", null, 754, listOf(VideoSource("a", "https://v", "V", Transport.YTDLP, listOf(
+        Quality(2160, 3840, 60, "AV1", 1_610_612_736), Quality(1080, 1920, 60, "H.264", 412_000_000), Quality(720, 1280, 30, "H.264", 188_000_000, true), Quality(360, 640, 30, "H.264")),
+        true, listOf(SubtitleTrack("tr", "Türkçe", false), SubtitleTrack("en", "İngilizce", true)), previewUrl = "https://p", hasWebm = true)))
+    private val gallery = MediaAnalysis("https://g", MediaKind.GALLERY, "Yaz Gecesi", "Pixiv", "Sanatçı", images = List(7) { ImageItem("https://i/$it.png", width = 1400 + it * 200, height = if (it % 2 == 0) 2100 else 1200, sizeBytes = 2_400_000L + it) })
+
+    @Composable private fun Home(state: AnalysisState = AnalysisState.Idle, clip: String? = "https://vimeo.com/1", onAnalyze: (String) -> Unit = {}) = HomeScreen(state, active, live, done, storage, clip, onAnalyze, {}, {}, {}, {}, {})
+    @Composable private fun Downloads(tab: Int) = DownloadsScreen(active, done, live, { _, _ -> }, {}, {}, {}, {}, {}, tab)
+
+    @Test fun `ana ekran`() {
+        var got = ""
+        show("ana-koyu") { Home { got = it } }
+        rule.onNodeWithContentDescription("Bağlantı").performTextInput("https://a.com/v"); rule.mainClock.advanceTimeBy(300)
+        rule.onNodeWithText("Analiz et").performClick(); assertEquals("https://a.com/v", got)
+    }
+    @Test fun `ana ekran acik tema`() = show("ana-acik", ThemeMode.LIGHT) { Home(AnalysisState.Failed("https://a", NovaException(ErrorKind.LOGIN_REQUIRED), "https://l")) }
+    @Test @Config(qualifiers = "w320dp-h568dp-hdpi") fun `ana ekran kucuk`() = show("ana-kucuk") { Home() }
+    @Test fun `video sonucu`() {
+        var c: com.nova.downloader.engine.VideoChoice? = null
+        show("video-koyu") { VideoScreen(AnalysisState.Ready(video), emptyList(), {}, {}, { _, x -> c = x }, { _, _ -> }, {}) }
+        rule.onNodeWithText("1080p").performClick(); rule.mainClock.advanceTimeBy(300)
+        rule.onNode(hasText("1080p indir", substring = true)).performClick(); assertEquals(1080, c!!.quality!!.height); assertNull(c!!.audio)
+    }
+    @Test @Config(qualifiers = "w320dp-h568dp-hdpi") fun `video sonucu kucuk`() = show("video-kucuk", ThemeMode.LIGHT) { VideoScreen(AnalysisState.Ready(video), emptyList(), {}, {}, { _, _ -> }, { _, _ -> }, {}) }
+    @Test fun `gorsel galerisi`() {
+        var zip: Pair<Int, Boolean>? = null
+        show("gorsel-koyu") { ImageScreen(AnalysisState.Ready(gallery), Gallery(gallery), emptyList(), {}, {}, { _, p, z -> zip = p.size to z }, { _, _ -> }, {}) }
+        rule.onNodeWithContentDescription("Görsel 1").performClick(); rule.mainClock.advanceTimeBy(300)
+        rule.onNodeWithText("ZIP").performClick(); assertEquals(6 to true, zip)
+    }
+    @Test @Config(qualifiers = "w900dp-h700dp-mdpi") fun `gorsel tablet`() = show("gorsel-tablet") { ImageScreen(AnalysisState.Ready(gallery), Gallery(gallery), emptyList(), {}, {}, { _, _, _ -> }, { _, _ -> }, {}) }
+    @Test fun `suren indirmeler`() = show("indirmeler-koyu") { Downloads(0) }
+    @Test fun `kitaplik`() = show("kitaplik-acik", ThemeMode.LIGHT) { Downloads(1) }
+    @Test @Config(qualifiers = "w400dp-h2300dp-xhdpi") fun `ayarlar`() = show("ayarlar-koyu") {
+        SettingsScreen(NovaSettings(), {}, storage, {}, {}, {}, {}, "1.0.0", true, UpdateState.Available(UpdateInfo(2, "1.1.0", "Daha hızlı analiz.", "a.apk", 90_000_000, "")), {}, {}, {}, "2025.11.12", false, {}, null, {})
+    }
+    @Test fun `kitaplik arama ve siralama`() {
+        assertEquals(listOf("Çiçek_1.png"), library(done, "çiç", LibraryFilter.ALL, LibrarySort.NEW).map { it.fileName })
+        assertEquals(listOf("Çiçek_1.png", "ses kaydı.mp3", "Sintel [1080p].mp4"), library(done, "", LibraryFilter.ALL, LibrarySort.NAME).map { it.fileName })
+        assertEquals(1, library(done, "", LibraryFilter.FAVORITES, LibrarySort.NEW).size)
+    }
+}

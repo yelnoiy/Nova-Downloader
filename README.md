@@ -1,0 +1,45 @@
+# NOVA
+
+Android için video, görsel ve dosya indirme yöneticisi. Kotlin, Jetpack Compose ve Material 3 ile yazıldı. Android 10 ve üstünde çalışır.
+
+## Özellikler
+
+- **Tek bağlantı analizi:** Yapıştırılan, paylaşılan veya dahili tarayıcıdan gelen bağlantının türünü bulur ve doğru bölümü açar.
+- **Video:** HTML5, HLS ve DASH kaynakları; yalnızca gerçekten var olan kaliteler; MP4/MKV/WebM; MP3/M4A/AAC/FLAC/WAV; SRT/VTT altyazı.
+- **Görsel:** Özgün boyutu tercih etme, çözünürlük okuma, yinelenenleri gizleme, çoklu seçim, ZIP, Pixiv adaptörü.
+- **İndirme motoru:** Çok bağlantı, HTTP Range, kaldığı yerden devam, kuyruk, öncelik, hız sınırı, yeniden deneme.
+- **Kitaplık, oynatıcı, tarayıcı, açık/koyu tema ve tablet düzeni.**
+- **Güncelleme:** Yeni sürümü GitHub'dan bulur, SHA-256 ile doğrular; kurulumu Android onaylatır.
+
+## Durum
+
+Motor, analiz, adaptörler, güncelleyici ve ekranlar otomatik testlerden geçer. Testler yerel sunucu ve örnek yanıtlarla çalışır. Şunlar henüz **doğrulanmadı**:
+
+- Gerçek telefonda çalışma, pil ve bellek ölçümü.
+- yt-dlp ve FFmpeg'in telefonda çalışması.
+- Pixiv, YouTube, Instagram ve diğer sitelerin canlı yanıtları. Uygulama bu yüzden site desteğini deneysel gösterir.
+
+Bilinen sınırlar: büyük dosyalar kaydedilirken kısa süre iki kat yer gerekir; Imgur albümleri desteklenmez; canlı yayınlar indirilmez.
+
+## Kapsam dışı
+
+NOVA DRM korumalı içerikleri indirmez ve erişim kontrollerini aşmaz. Yalnızca indirme hakkınız olan içerikler için kullanın.
+
+## Derleme
+
+JDK 21 ve Android SDK 35 gerekir.
+
+```
+gradlew testDebugUnitTest :core:test
+gradlew :app:assembleRelease
+```
+
+`yayinla.ps1` testleri çalıştırır, APK'ları derler, imzayı ve sürümü denetler, sonra GitHub sürümü oluşturur.
+
+## Modüller
+
+`app`, `core`, `ui`, `database`, `download-engine`, `media-analyzer`, `platform-adapters`, `video-downloader`, `image-downloader`, `browser`, `settings`
+
+## Lisans
+
+GPL-3.0. [youtubedl-android](https://github.com/yausername/youtubedl-android), [yt-dlp](https://github.com/yt-dlp/yt-dlp) ve [FFmpeg](https://ffmpeg.org) kullanır.

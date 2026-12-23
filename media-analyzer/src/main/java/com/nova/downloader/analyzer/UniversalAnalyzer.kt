@@ -1,0 +1,215 @@
+package com.nova.downloader.analyzer
+
+import com.nova.downloader.core.ErrorKind
+import com.nova.downloader.core.Errors
+import com.nova.downloader.core.FileItem
+import com.nova.downloader.core.FileTypes
+import com.nova.downloader.core.ImageItem
+import com.nova.downloader.core.MediaAnalysis
+import com.nova.downloader.core.MediaKind
+import com.nova.downloader.core.Names
+import com.nova.downloader.core.NovaException
+import com.nova.downloader.core.PlatformAdapter
+import com.nova.downloader.core.Quality
+import com.nova.downloader.core.Section
+import com.nova.downloader.core.Transport
+import com.nova.downloader.core.Urls
+import com.nova.downloader.core.VideoSource
+import com.nova.downloader.core.section
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import javax.inject.Inject
+import javax.inject.Singleton
+
+/**
+ * Tek bağlantı analiz motoru. Sıra: siteye özel adaptörler, doğrudan dosya/yayın listesi,
+ * sayfanın HTML'i, en son her siteyi deneyen genel adaptör (priority < 0).
+ */
+@Singleton
+class UniversalAnalyzer @Inject constructor(private val fetcher: PageFetcher, adapters: Set<@JvmSuppressWildcards PlatformAdapter>) {
+    private val all = adapters.sortedByDescending { it.priority }
+    val platforms: List<PlatformAdapter> get() = all.filter { it.priority >= 0 }
+
+    suspend fun analyze(input: String, prefer: Section? = null): MediaAnalysis {
+        val url = Urls.normalize(input) ?: throw NovaException(ErrorKind.INVALID_URL)
+        var failure: NovaException? = null
+        suspend fun attempt(block: suspend () -> MediaAnalysis?): MediaAnalysis? = try { block() } catch (e: java.io.IOException) {
+            val err = Errors.from(e)
+            if (err.kind == ErrorKind.DRM) throw err
+            // Anlamlı ilk hatayı sakla; "medya yok" diğerlerini ezmesin.
+            if (failure == null || failure!!.kind == ErrorKind.UNSUPPORTED || failure!!.kind == ErrorKind.UNKNOWN) failure = err
+            null
+        }
+        val special = platforms.filter { it.matches(url) }.sortedByDescending { (if (it.section == prefer) 1000 else 0) + it.priority }
+        for (a in special) attempt { a.analyze(url) }?.let { return it }
+
+        val generic = attempt { generic(url, prefer) }
+        // Sayfada yalnızca görsel bulunduysa ve kullanıcı görsel istemediyse gömülü video olabilir.
+        if (generic != null && (generic.videos.isNotEmpty() || generic.file != null || prefer == Section.IMAGE || generic.kind == MediaKind.IMAGE)) return generic
+        for (a in all.filter { it.priority < 0 && it.matches(url) && special.none { s -> s.section == Section.VIDEO } })
+            attempt { a.analyze(url) }?.let { return it.copy(images = generic?.images.orEmpty()) }
+        return generic ?: throw failure ?: NovaException(ErrorKind.UNSUPPORTED)
+    }
+
+
+    /** Dahili tarayıcının sayfada gördüğü adresleri kalite bilgisiyle bir araya getirir. */
+    suspend fun detected(pageUrl: String, title: String, videos: List<String>, images: List<ImageItem>): MediaAnalysis = coroutineScope {
+        val headers = mapOf("Referer" to pageUrl)
+        var drm = false
+        val sources = videos.distinct().take(12).mapIndexed { i, u ->
+            async {
+                try {
+                    if (FileTypes.extOf(u) in FileTypes.manifest) streamSource("t$i", u, Manifests.parse(fetcher.text(u, headers)), headers, null)
+                    else fetcher.open(u, headers).takeIf { it.text == null }?.let { p -> VideoSource("t$i", u, Names.fromUrl(u), Transport.HTTP, listOf(Quality(0, sizeBytes = p.size, directUrl = u)), true, headers = headers, previewUrl = u) }
+                } catch (e: NovaException) { if (e.kind == ErrorKind.DRM) drm = true; null }
+            }
+        }.awaitAll().filterNotNull()
+        if (sources.isEmpty() && images.isEmpty()) throw NovaException(if (drm) ErrorKind.DRM else ErrorKind.UNSUPPORTED)
+        MediaAnalysis(pageUrl, if (sources.isNotEmpty()) MediaKind.VIDEO else MediaKind.GALLERY, title.ifBlank { Urls.host(pageUrl) }, Urls.host(pageUrl), videos = sources, images = images, folder = Names.sanitize(title, Urls.host(pageUrl)))
+    }
+    private suspend fun generic(url: String, prefer: Section?): MediaAnalysis? {
+        val page = fetcher.open(url)
+        val ext = FileTypes.extForMime(page.mime) ?: FileTypes.extOf(page.url)
+        val text = page.text
+        if (text != null && (ext in FileTypes.manifest || text.startsWith("#EXTM3U") || text.take(500).contains("<MPD")))
+            return manifestAnalysis(page.url, text)
+        if (text != null && (page.mime.isEmpty() || "html" in page.mime)) return fromHtml(page.url, text, prefer)
+        return direct(page, ext)
+    }
+
+    private fun manifestAnalysis(url: String, text: String): MediaAnalysis {
+        val title = Names.fromUrl(url).substringBeforeLast('.')
+        val m = Manifests.parse(text)
+        return MediaAnalysis(url, MediaKind.VIDEO, title, Urls.host(url), durationSec = m.durationSec, videos = listOf(streamSource("yayin", url, m, emptyMap(), null)))
+    }
+
+    private fun direct(page: Page, ext: String): MediaAnalysis {
+        val name = page.name ?: Names.fromUrl(page.url)
+        val title = name.substringBeforeLast('.').ifEmpty { name }
+        val host = Urls.host(page.url)
+        return when (val kind = FileTypes.kindOf(ext)) {
+            MediaKind.VIDEO, MediaKind.AUDIO -> MediaAnalysis(page.url, kind, title, host, videos = listOf(
+                VideoSource("dosya", page.url, "Doğrudan dosya", Transport.HTTP, listOf(Quality(0, sizeBytes = page.size, directUrl = page.url)), hasAudioOnly = kind == MediaKind.VIDEO, previewUrl = page.url)))
+            MediaKind.IMAGE -> MediaAnalysis(page.url, kind, title, host, thumbnail = page.url, images = listOf(ImageItem(page.url, sizeBytes = page.size, fileName = name)))
+            else -> MediaAnalysis(page.url, MediaKind.FILE, title, host, file = FileItem(page.url, name, page.size, page.mime))
+        }
+    }
+
+    private suspend fun fromHtml(url: String, html: String, prefer: Section?): MediaAnalysis? = coroutineScope {
+        val page = HtmlParser.parse(html, url)
+        // Film siteleri oynatıcıyı çoğunlukla ayrı bir çerçevede tutar.
+        val frames = page.frames.take(4).map { f ->
+            async { runCatching { fetcher.open(f, mapOf("Referer" to url)) }.onFailure { if (it is CancellationException) throw it }.getOrNull()?.text?.let { f to HtmlParser.parse(it, f) } }
+        }.awaitAll().filterNotNull()
+        var drm = false
+        val streams = (page.manifests.map { it to url } + frames.flatMap { (f, m) -> m.manifests.map { it to f } }).distinctBy { it.first }.take(8).mapIndexed { i, (m, ref) ->
+            async {
+                val headers = mapOf("Referer" to ref)
+                try { streamSource("yayin$i", m, Manifests.parse(fetcher.text(m, headers)), headers, page.thumbnail) } catch (e: NovaException) { if (e.kind == ErrorKind.DRM) drm = true; null }
+            }
+        }.awaitAll().filterNotNull()
+        val files = page.videos.map { it to url } + frames.flatMap { (f, m) -> m.videos.map { it to f } }
+        val direct = files.distinctBy { it.first.url }.take(12).let { list ->
+            val sized = list.map { (v, ref) -> async {
+                val headers = mapOf("Referer" to ref)
+                val info = try { fetcher.open(v.url, headers) } catch (e: NovaException) { null }
+                if (info == null || info.text != null) null else Triple(v, headers, info.size)
+            } }.awaitAll().filterNotNull()
+            // Aynı oynatıcının farklı kaliteleri tek kaynakta toplanır.
+            val (withHeight, others) = sized.partition { it.first.height != null }
+            val grouped = withHeight.groupBy { it.first.poster to it.second }.values.mapIndexed { i, g ->
+                VideoSource("dosya-k$i", g[0].first.url, "Sayfa videosu", Transport.HTTP, Manifests.best(g.map { (v, _, s) -> Quality(v.height!!, sizeBytes = s, directUrl = v.url) }), true, headers = g[0].second, previewUrl = g[0].first.url)
+            }
+            grouped + others.mapIndexed { i, (v, h, s) -> VideoSource("dosya$i", v.url, v.label ?: Names.fromUrl(v.url), Transport.HTTP, listOf(Quality(0, sizeBytes = s, directUrl = v.url)), true, headers = h, previewUrl = v.url) }
+        }
+        val videos = streams + direct
+        if (videos.isEmpty() && drm && prefer != Section.IMAGE) throw NovaException(ErrorKind.DRM)
+        if (videos.isEmpty() && page.images.isEmpty()) return@coroutineScope null
+        val kind = when {
+            videos.isEmpty() || prefer == Section.IMAGE && page.images.isNotEmpty() -> MediaKind.GALLERY
+            page.movie -> MediaKind.MOVIE
+            else -> MediaKind.VIDEO
+        }
+        MediaAnalysis(url, kind, page.title, Urls.host(url), thumbnail = page.thumbnail, videos = videos, images = page.images,
+            folder = page.title.takeIf { kind == MediaKind.MOVIE || kind == MediaKind.GALLERY }?.let { Names.sanitize(it) })
+    }
+
+    private fun streamSource(id: String, url: String, m: Manifest, headers: Map<String, String>, thumb: String?) = VideoSource(
+        id, url, if (".mpd" in url) "DASH yayını" else "HLS yayını", Transport.YTDLP,
+        m.qualities.ifEmpty { listOf(Quality(0, selector = "bv*+ba/b")) }, hasAudioOnly = true, headers = headers, previewUrl = url, live = m.live
+    )
+}
+
+sealed interface AnalysisState {
+    data object Idle : AnalysisState
+    data class Loading(val url: String) : AnalysisState
+    data class Ready(val media: MediaAnalysis) : AnalysisState
+    data class Failed(val url: String, val error: NovaException, val loginUrl: String?) : AnalysisState
+}
+
+/** Ana ekran, video ve görsel bölümlerinin paylaştığı analiz oturumu. */
+@Singleton
+class AnalysisSession @Inject constructor(private val analyzer: UniversalAnalyzer) {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val states = Section.entries.associateWith { MutableStateFlow<AnalysisState>(AnalysisState.Idle) }
+    private val _home = MutableStateFlow<AnalysisState>(AnalysisState.Idle)
+    private val _route = MutableStateFlow<Section?>(null)
+    private var job: Job? = null
+
+    val home: StateFlow<AnalysisState> = _home
+    /** Analiz bitince açılması gereken bölüm; arayüz açınca [routed] çağırır. */
+    val route: StateFlow<Section?> = _route
+    fun routed() { _route.value = null }
+    val platforms get() = analyzer.platforms
+    fun state(section: Section): StateFlow<AnalysisState> = states.getValue(section)
+
+    /** [from] null ise ana ekrandan başlatılmıştır ve türe göre yönlendirilir. */
+    fun submit(input: String, from: Section? = null) {
+        job?.cancel()
+        states.values.forEach { if (it.value is AnalysisState.Loading) it.value = AnalysisState.Idle }
+        val origin = from?.let { states.getValue(it) } ?: _home
+        origin.value = AnalysisState.Loading(input)
+        job = scope.launch {
+            try {
+                show(analyzer.analyze(input, from), origin, from)
+            } catch (e: CancellationException) { throw e } catch (e: Exception) {
+                val url = Urls.normalize(input) ?: input
+                val login = analyzer.platforms.firstOrNull { it.matches(url) && it.loginUrl != null }?.loginUrl
+                origin.value = AnalysisState.Failed(url, Errors.from(e), login)
+            }
+        }
+    }
+
+    /** Tarayıcının bulduğu medyayı gösterir. */
+    fun present(pageUrl: String, title: String, videos: List<String>, images: List<ImageItem>) {
+        job?.cancel()
+        _home.value = AnalysisState.Loading(pageUrl)
+        job = scope.launch {
+            try { show(analyzer.detected(pageUrl, title, videos, images), _home, null) }
+            catch (e: CancellationException) { throw e } catch (e: Exception) { _home.value = AnalysisState.Failed(pageUrl, Errors.from(e), null) }
+        }
+    }
+
+    private suspend fun show(media: MediaAnalysis, origin: MutableStateFlow<AnalysisState>, from: Section?) {
+        val target = when {
+            from == Section.IMAGE && media.images.isNotEmpty() -> Section.IMAGE
+            from == Section.VIDEO && media.videos.isNotEmpty() -> Section.VIDEO
+            else -> media.kind.section
+        }
+        val ready = AnalysisState.Ready(media)
+        if (target == Section.FILE) { origin.value = AnalysisState.Idle; _home.value = ready }
+        else { origin.value = AnalysisState.Idle; states.getValue(target).value = ready }
+        if (target != from) _route.value = target
+    }
+
+    fun clear(section: Section?) { job?.cancel(); (section?.let { states.getValue(it) } ?: _home).value = AnalysisState.Idle }
+}

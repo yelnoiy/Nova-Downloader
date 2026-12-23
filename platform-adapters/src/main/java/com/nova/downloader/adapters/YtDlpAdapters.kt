@@ -1,0 +1,127 @@
+package com.nova.downloader.adapters
+
+import com.nova.downloader.analyzer.Manifests
+import com.nova.downloader.core.ErrorKind
+import com.nova.downloader.core.MediaAnalysis
+import com.nova.downloader.core.MediaKind
+import com.nova.downloader.core.NovaException
+import com.nova.downloader.core.PlatformAdapter
+import com.nova.downloader.core.Quality
+import com.nova.downloader.core.Section
+import com.nova.downloader.core.SubtitleTrack
+import com.nova.downloader.core.Transport
+import com.nova.downloader.core.Urls
+import com.nova.downloader.core.VideoSource
+import com.nova.downloader.engine.CookieFile
+import com.nova.downloader.engine.YtDlp
+import org.json.JSONException
+import org.json.JSONObject
+import java.util.Locale
+
+/** yt-dlp ile okunan bir video sitesi. */
+class VideoSiteAdapter(
+    override val id: String, override val displayName: String, private val domains: List<String>,
+    private val yt: YtDlp, private val cookies: CookieFile,
+    override val needsLogin: Boolean = false, override val loginUrl: String? = null, override val priority: Int = 50
+) : PlatformAdapter {
+    override val section = Section.VIDEO
+    /** Alan adı listesi boşsa her adresi dener (genel yöntem). */
+    override fun matches(url: String) = domains.isEmpty() || Urls.hostIs(url, *domains.toTypedArray())
+
+    override suspend fun analyze(url: String): MediaAnalysis? {
+        val out = cookies.use(url) { file ->
+            yt.run(url, buildList {
+                add("--dump-single-json" to null); add("--no-playlist" to null); add("--playlist-items" to "1:20")
+                add("--no-warnings" to null); add("--socket-timeout" to "20")
+                file?.let { add("--cookies" to it.path) }
+            })
+        }
+        return YtInfo.parse(out, url, displayName.takeIf { domains.isNotEmpty() })
+    }
+
+    companion object {
+        fun all(yt: YtDlp, cookies: CookieFile) = listOf(
+            VideoSiteAdapter("youtube", "YouTube", listOf("youtube.com", "youtu.be"), yt, cookies),
+            VideoSiteAdapter("instagram-video", "Instagram", listOf("instagram.com"), yt, cookies, true, "https://www.instagram.com/accounts/login/"),
+            VideoSiteAdapter("tiktok", "TikTok", listOf("tiktok.com"), yt, cookies),
+            VideoSiteAdapter("facebook", "Facebook", listOf("facebook.com", "fb.watch"), yt, cookies, true, "https://m.facebook.com/login"),
+            VideoSiteAdapter("x", "X / Twitter", listOf("x.com", "twitter.com"), yt, cookies, false, "https://x.com/login"),
+            VideoSiteAdapter("reddit-video", "Reddit", listOf("reddit.com", "v.redd.it"), yt, cookies, false, "https://www.reddit.com/login", priority = 40),
+            VideoSiteAdapter("vimeo", "Vimeo", listOf("vimeo.com"), yt, cookies),
+            VideoSiteAdapter("dailymotion", "Dailymotion", listOf("dailymotion.com", "dai.ly"), yt, cookies),
+            VideoSiteAdapter("twitch", "Twitch", listOf("twitch.tv"), yt, cookies),
+            VideoSiteAdapter("pinterest-video", "Pinterest", listOf("pinterest.com", "pin.it"), yt, cookies),
+            VideoSiteAdapter("genel", "Diğer siteler", emptyList(), yt, cookies, priority = -1)
+        )
+    }
+}
+
+/** yt-dlp'nin bilgi JSON'unu kalite listesine çevirir. */
+object YtInfo {
+    fun parse(json: String, pageUrl: String, platform: String?): MediaAnalysis {
+        val o = try { JSONObject(json.trim().lines().last { it.startsWith("{") }) } catch (e: NoSuchElementException) {
+            throw NovaException(ErrorKind.UNSUPPORTED, cause = e)
+        } catch (e: JSONException) { throw NovaException(ErrorKind.UNKNOWN, "Video bilgisi okunamadı.", cause = e) }
+        val list = if (o.optString("_type") == "playlist") o.optJSONArray("entries")?.let { a -> List(a.length()) { a.optJSONObject(it) } }.orEmpty() else null
+        val entries = list?.mapIndexedNotNull { i, e -> e?.let { it to i + 1 } } ?: listOf(o to null)
+        if (entries.isEmpty()) throw NovaException(ErrorKind.UNSUPPORTED)
+        var drm = false
+        val sources = entries.mapNotNull { (e, item) -> source(e, pageUrl, item).also { if (it == null && hasDrm(e)) drm = true } }
+        if (sources.isEmpty()) throw NovaException(if (drm) ErrorKind.DRM else ErrorKind.UNSUPPORTED)
+        val first = entries[0].first
+        return MediaAnalysis(
+            pageUrl = pageUrl,
+            kind = if (sources.all { it.qualities.isEmpty() }) MediaKind.AUDIO else MediaKind.VIDEO,
+            title = o.str("title") ?: first.str("title") ?: "Video",
+            platform = platform ?: first.str("extractor_key")?.takeIf { it != "Generic" } ?: Urls.host(pageUrl),
+            author = first.str("uploader") ?: first.str("channel"),
+            thumbnail = first.str("thumbnail") ?: o.str("thumbnail"),
+            durationSec = first.optDouble("duration").takeIf { !it.isNaN() && it > 0 }?.toLong(),
+            videos = sources
+        )
+    }
+
+    private fun formats(e: JSONObject): List<JSONObject> = e.optJSONArray("formats")?.let { a -> List(a.length()) { a.getJSONObject(it) } } ?: listOf(e).filter { it.has("url") }
+    private fun drm(f: JSONObject) = f.optBoolean("has_drm") || f.str("has_drm") == "maybe"
+    private fun hasDrm(e: JSONObject) = e.optBoolean("_has_drm") || formats(e).any(::drm)
+
+    private fun source(e: JSONObject, pageUrl: String, item: Int?): VideoSource? {
+        val usable = formats(e).filter { !drm(it) && it.str("format_note") != "storyboard" && it.str("ext") != "mhtml" }
+        if (usable.isEmpty()) return null
+        val video = usable.filter { it.str("vcodec") != "none" }
+        val audio = usable.filter { it.str("vcodec") == "none" && it.str("acodec") != "none" }
+        val duration = e.optDouble("duration").takeIf { !it.isNaN() }
+        fun size(f: JSONObject): Pair<Long, Boolean>? = f.num("filesize")?.let { it to false } ?: f.num("filesize_approx")?.let { it to true }
+            ?: f.optDouble("tbr").takeIf { !it.isNaN() && duration != null }?.let { (it * 125 * duration!!).toLong() to true }
+        val sound = audio.mapNotNull { size(it)?.first }.maxOrNull() ?: 0
+        val qualities = video.mapNotNull { f ->
+            val h = f.num("height")?.toInt() ?: return@mapNotNull null
+            val w = f.num("width")?.toInt()
+            val s = size(f)
+            Quality(
+                height = if (w != null) minOf(w, h) else h, width = w, fps = f.optDouble("fps").takeIf { !it.isNaN() }?.let { Math.round(it).toInt() },
+                codec = f.str("vcodec")?.let(Manifests::codecName),
+                sizeBytes = s?.let { it.first + if (f.str("acodec") == "none") sound else 0 }, sizeIsEstimate = s?.second ?: true, selector = Manifests.selector(h)
+            )
+        }.groupBy { it.height }.map { (_, q) ->
+            // Seçici önce MP4/H.264 dener; gösterilen boyut da mümkünse aynı biçimden gelsin.
+            val top = q.maxOf { it.fps ?: 0 }
+            q.filter { (it.fps ?: 0) == top }.let { same -> same.filter { it.codec == "H.264" }.maxByOrNull { it.sizeBytes ?: 0 } ?: same.maxBy { it.sizeBytes ?: 0 } }
+        }.sortedByDescending { it.height }
+        val all = qualities.ifEmpty { if (video.isNotEmpty()) listOf(Quality(0, sizeBytes = video.firstNotNullOfOrNull { size(it) }?.first, sizeIsEstimate = true, selector = "bv*+ba/b")) else emptyList() }
+        val preview = usable.filter { it.str("acodec") != "none" && it.str("vcodec") != "none" }.maxByOrNull { it.num("height") ?: 0 }?.str("url")
+        return VideoSource(
+            id = item?.toString() ?: "ana", url = pageUrl, label = e.str("title") ?: "Video", transport = Transport.YTDLP, qualities = all,
+            hasAudioOnly = true, subtitles = subtitles(e, "subtitles", false) + subtitles(e, "automatic_captions", true).filter { it.lang in setOf("tr", "en") },
+            previewUrl = preview, live = e.optBoolean("is_live"), playlistItem = item,
+            hasWebm = video.any { it.str("ext") == "webm" } && usable.any { it.str("ext") == "webm" && it.str("acodec") != "none" }
+        )
+    }
+
+    private fun subtitles(e: JSONObject, key: String, auto: Boolean): List<SubtitleTrack> = e.optJSONObject(key)?.let { o ->
+        o.keys().asSequence().filter { it != "live_chat" && it != "danmaku" }.map { SubtitleTrack(it, Locale(it.substringBefore('-')).getDisplayLanguage(Locale("tr")).ifEmpty { it }, auto) }.toList()
+    }.orEmpty()
+}
+
+internal fun JSONObject.str(k: String): String? = if (isNull(k)) null else optString(k).takeIf { it.isNotBlank() }
+internal fun JSONObject.num(k: String): Long? = if (isNull(k)) null else optDouble(k).takeIf { !it.isNaN() && it > 0 }?.toLong()

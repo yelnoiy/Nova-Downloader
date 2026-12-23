@@ -1,0 +1,52 @@
+package com.nova.downloader.ui
+
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.addPathNodes
+import androidx.compose.ui.unit.dp
+
+/** NOVA'nın kendi ikon seti: 24 birimlik alan, 1.8 kalınlıkta yuvarlak uçlu çizgi. */
+object NovaIcons {
+    private fun line(vararg d: String, fill: String? = null): Lazy<ImageVector> = lazy {
+        ImageVector.Builder(defaultWidth = 24.dp, defaultHeight = 24.dp, viewportWidth = 24f, viewportHeight = 24f).apply {
+            d.forEach { addPath(addPathNodes(it), stroke = SolidColor(Color.Black), strokeLineWidth = 1.8f, strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round) }
+            fill?.let { addPath(addPathNodes(it), fill = SolidColor(Color.Black)) }
+        }.build()
+    }
+    val Home by line("M4 11 L12 4 L20 11 V19 A1 1 0 0 1 19 20 H5 A1 1 0 0 1 4 19 Z", "M10 20 V14 H14 V20")
+    val Video by line("M5 6 H14 A2 2 0 0 1 16 8 V16 A2 2 0 0 1 14 18 H5 A2 2 0 0 1 3 16 V8 A2 2 0 0 1 5 6 Z", "M16 10.5 L21 7.5 V16.5 L16 13.5")
+    val Image by line("M5 4 H19 A2 2 0 0 1 21 6 V18 A2 2 0 0 1 19 20 H5 A2 2 0 0 1 3 18 V6 A2 2 0 0 1 5 4 Z", "M3 16 L8.5 11 L13 15 L16 12.5 L21 17", "M15 8.5 H15.01")
+    val Download by line("M12 4 V15", "M7 10.5 L12 15.5 L17 10.5", "M4 20 H20")
+    val Settings by line("M4 7 H13", "M17 7 H20", "M4 17 H7", "M11 17 H20", "M15 5 A2 2 0 1 0 15 9 A2 2 0 1 0 15 5", "M9 15 A2 2 0 1 0 9 19 A2 2 0 1 0 9 15")
+    val Bell by line("M6 16 V11 A6 6 0 0 1 18 11 V16 L19.5 18 H4.5 Z", "M10 21 H14")
+    val Paste by line("M9 5 H6 A1 1 0 0 0 5 6 V20 A1 1 0 0 0 6 21 H18 A1 1 0 0 0 19 20 V6 A1 1 0 0 0 18 5 H15", "M9 3.5 H15 V7 H9 Z")
+    val Search by line("M11 4 A7 7 0 1 0 11 18 A7 7 0 1 0 11 4", "M16 16 L20.5 20.5")
+    val Close by line("M6 6 L18 18", "M18 6 L6 18")
+    val Pause by line("M8 5 V19", "M16 5 V19")
+    val Play by line("M7 4.5 L19 12 L7 19.5 Z")
+    val PlayFill by line(fill = "M8 5 L19 12 L8 19 Z")
+    val Back by line("M19 12 H5", "M11 6 L5 12 L11 18")
+    val Forward by line("M5 12 H19", "M13 6 L19 12 L13 18")
+    val Refresh by line("M19.5 12 A7.5 7.5 0 1 1 17 6.4", "M17.5 3 V7 H13.5")
+    val Globe by line("M12 3 A9 9 0 1 0 12 21 A9 9 0 1 0 12 3", "M3 12 H21", "M12 3 C16 7.5 16 16.5 12 21 C8 16.5 8 7.5 12 3")
+    val Folder by line("M3 7 A2 2 0 0 1 5 5 H9.5 L12 8 H19 A2 2 0 0 1 21 10 V17 A2 2 0 0 1 19 19 H5 A2 2 0 0 1 3 17 Z")
+    val Trash by line("M4 7 H20", "M9 7 V4 H15 V7", "M6 7 L7 20 H17 L18 7", "M10 11 V16", "M14 11 V16")
+    val Share by line("M12 15 V4", "M8 7.5 L12 3.5 L16 7.5", "M5 12 V20 H19 V12")
+    val Star by line("M12 3.5 L14.6 9 L20.5 9.8 L16.2 14 L17.3 20 L12 17.1 L6.7 20 L7.8 14 L3.5 9.8 L9.4 9 Z")
+    val StarFill by line("M12 3.5 L14.6 9 L20.5 9.8 L16.2 14 L17.3 20 L12 17.1 L6.7 20 L7.8 14 L3.5 9.8 L9.4 9 Z", fill = "M12 3.5 L14.6 9 L20.5 9.8 L16.2 14 L17.3 20 L12 17.1 L6.7 20 L7.8 14 L3.5 9.8 L9.4 9 Z")
+    val Check by line("M5 12.5 L10 17.5 L19 7")
+    val Music by line("M9 18 V6 L19 4 V16", "M6.5 15.5 A2.5 2.5 0 1 0 6.5 20.5 A2.5 2.5 0 1 0 6.5 15.5", "M16.5 13.5 A2.5 2.5 0 1 0 16.5 18.5 A2.5 2.5 0 1 0 16.5 13.5")
+    val File by line("M6 3 H14 L19 8 V21 H6 Z", "M14 3 V8 H19")
+    val Film by line("M4 4 H20 V20 H4 Z", "M8 4 V20", "M16 4 V20", "M4 9 H8", "M4 15 H8", "M16 9 H20", "M16 15 H20")
+    val Zip by line("M5 3 H19 V21 H5 Z", "M12 3 V5", "M12 7.5 V9.5", "M10.5 13 H13.5 V17 H10.5 Z")
+    val More by line("M12 5.4 A0.4 0.4 0 1 0 12 4.6 A0.4 0.4 0 1 0 12 5.4", "M12 12.4 A0.4 0.4 0 1 0 12 11.6 A0.4 0.4 0 1 0 12 12.4", "M12 19.4 A0.4 0.4 0 1 0 12 18.6 A0.4 0.4 0 1 0 12 19.4")
+    val Up by line("M12 20 V5", "M6 11 L12 5 L18 11")
+    val Info by line("M12 3 A9 9 0 1 0 12 21 A9 9 0 1 0 12 3", "M12 11 V16", "M12 8 H12.01")
+    val Alert by line("M12 4 L21.5 20 H2.5 Z", "M12 10 V14", "M12 17 H12.01")
+    val Sort by line("M7 5 V19", "M4 16 L7 19 L10 16", "M13 7 H20", "M13 12 H18", "M13 17 H16")
+    val Chevron by line("M9 5 L16 12 L9 19")
+    val Link by line("M10 14 A4 4 0 0 0 15.7 14.3 L19 11 A4 4 0 0 0 13.3 5.3 L12 6.6", "M14 10 A4 4 0 0 0 8.3 9.7 L5 13 A4 4 0 0 0 10.7 18.7 L12 17.4")
+}

@@ -1,0 +1,105 @@
+package com.nova.downloader.core
+
+enum class MediaKind { VIDEO, MOVIE, IMAGE, GALLERY, AUDIO, FILE }
+
+enum class Section { VIDEO, IMAGE, FILE }
+
+val MediaKind.section: Section
+    get() = when (this) {
+        MediaKind.VIDEO, MediaKind.MOVIE, MediaKind.AUDIO -> Section.VIDEO
+        MediaKind.IMAGE, MediaKind.GALLERY -> Section.IMAGE
+        MediaKind.FILE -> Section.FILE
+    }
+
+/** Bir dosyanın nasıl taşınacağı: doğrudan HTTP, yt-dlp + FFmpeg ya da birden çok görselden ZIP. */
+enum class Transport { HTTP, YTDLP, BUNDLE }
+
+enum class Container(val ext: String) { MP4("mp4"), MKV("mkv"), WEBM("webm") }
+
+enum class AudioFormat(val ext: String) { MP3("mp3"), M4A("m4a"), AAC("aac"), FLAC("flac"), WAV("wav") }
+
+enum class SubtitleFormat(val ext: String) { SRT("srt"), VTT("vtt") }
+
+/** Kaynağın gerçekten sunduğu tek bir kalite. */
+data class Quality(
+    /** Sıralama ve etiket için kısa kenar (1080p gibi). */
+    val height: Int,
+    val width: Int? = null,
+    val fps: Int? = null,
+    val codec: String? = null,
+    val sizeBytes: Long? = null,
+    val sizeIsEstimate: Boolean = false,
+    /** yt-dlp biçim seçicisi; doğrudan dosyada null. */
+    val selector: String? = null,
+    /** Doğrudan dosya adresi; yt-dlp kullanılıyorsa null. */
+    val directUrl: String? = null
+) {
+    val label: String get() = if (height > 0) "${height}p" else "Özgün"
+}
+
+data class SubtitleTrack(val lang: String, val name: String, val automatic: Boolean)
+
+data class VideoSource(
+    val id: String,
+    val url: String,
+    val label: String,
+    val transport: Transport,
+    val qualities: List<Quality>,
+    val hasAudioOnly: Boolean = false,
+    val subtitles: List<SubtitleTrack> = emptyList(),
+    val headers: Map<String, String> = emptyMap(),
+    val previewUrl: String? = null,
+    val live: Boolean = false,
+    /** Bağlantı birden çok video içeriyorsa sırası (1 tabanlı). */
+    val playlistItem: Int? = null,
+    val hasWebm: Boolean = false
+)
+
+data class ImageItem(
+    val url: String,
+    val thumbUrl: String = url,
+    val width: Int? = null,
+    val height: Int? = null,
+    val sizeBytes: Long? = null,
+    val headers: Map<String, String> = emptyMap(),
+    val fileName: String? = null
+)
+
+data class FileItem(val url: String, val name: String, val sizeBytes: Long?, val mime: String?, val headers: Map<String, String> = emptyMap())
+
+data class MediaAnalysis(
+    val pageUrl: String,
+    val kind: MediaKind,
+    val title: String,
+    val platform: String,
+    val author: String? = null,
+    val thumbnail: String? = null,
+    val durationSec: Long? = null,
+    val videos: List<VideoSource> = emptyList(),
+    val images: List<ImageItem> = emptyList(),
+    val file: FileItem? = null,
+    /** İndirmeler bu alt klasöre konur (örneğin sanatçı/eser). */
+    val folder: String? = null
+)
+
+/** Bir sitenin bağlantısını tanıyıp medya listesine çevirir. */
+interface PlatformAdapter {
+    val id: String
+    val displayName: String
+    val section: Section
+    /** Canlı sitede doğrulanmadıysa arayüzde "deneysel" olarak gösterilir. */
+    val verified: Boolean get() = false
+    val needsLogin: Boolean get() = false
+    val loginUrl: String? get() = null
+    /** Büyük değer önce denenir. */
+    val priority: Int get() = 0
+    fun matches(url: String): Boolean
+    /** Medya bulunamazsa null döner ve sıradaki yöntem denenir. */
+    suspend fun analyze(url: String): MediaAnalysis?
+}
+
+/** Dahili tarayıcıda açılmış oturumların çerezleri. */
+interface SessionStore {
+    fun cookieHeader(url: String): String?
+    fun clear()
+}

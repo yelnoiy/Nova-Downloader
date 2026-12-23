@@ -1,0 +1,95 @@
+package com.nova.downloader.adapters
+
+import com.nova.downloader.analyzer.PageFetcher
+import com.nova.downloader.core.*
+import kotlinx.coroutines.runBlocking
+import okhttp3.OkHttpClient
+import okhttp3.mockwebserver.*
+import org.junit.*
+import org.junit.Assert.*
+
+/** Örnek yanıtlar sitelerin bilinen biçimlerine göre yazılmıştır; canlı sitelere istek atmaz. */
+class AdaptersTest {
+    private val server = MockWebServer()
+    private val pages = HashMap<String, String>()
+    private val seen = mutableListOf<RecordedRequest>()
+    private val f = PageFetcher(OkHttpClient())
+    private val base get() = server.url("/").toString().trimEnd('/')
+
+    @Before fun start() {
+        server.dispatcher = object : Dispatcher() { override fun dispatch(request: RecordedRequest): MockResponse { seen += request; return pages[request.path!!.substringBefore('?')]?.let { MockResponse().setHeader("Content-Type", "application/json").setBody(it) } ?: MockResponse().setResponseCode(403) } }
+        server.start()
+    }
+    @After fun stop() = server.shutdown()
+
+    @Test fun `pixiv kimligi butun bicimlerde bulunur`() {
+        for (u in listOf("https://www.pixiv.net/en/artworks/153289809", "https://www.pixiv.net/artworks/153289809#1", "https://www.pixiv.net/i/153289809", "https://www.pixiv.net/member_illust.php?mode=medium&illust_id=153289809"))
+            assertEquals("153289809", PixivAdapter.artworkId(u))
+        assertNull(PixivAdapter.artworkId("https://example.com/artworks/1"))
+    }
+
+    @Test fun `pixiv cok sayfali eser`() = runBlocking {
+        pages["/ajax/illust/153289809"] = """{"error":false,"body":{"illustTitle":"Yaz: Gecesi","userName":"Sanatçı","illustType":0,"pageCount":2,"urls":{"regular":"https://i.pximg.net/r.jpg"}}}"""
+        pages["/ajax/illust/153289809/pages"] = """{"error":false,"body":[{"urls":{"small":"https://i.pximg.net/s0.jpg","original":"https://i.pximg.net/o0.png"},"width":2000,"height":3000},{"urls":{"small":"https://i.pximg.net/s1.jpg","original":"https://i.pximg.net/o1.png"},"width":2100,"height":3000}]}"""
+        val m = PixivAdapter(f, base).analyze("https://www.pixiv.net/en/artworks/153289809")
+        assertEquals(MediaKind.GALLERY, m.kind); assertEquals("Sanatçı/Yaz Gecesi (153289809)", m.folder)
+        assertEquals(listOf(2000, 2100), m.images.map { it.width }); assertEquals("https://i.pximg.net/o1.png", m.images[1].url)
+        assertEquals("https://www.pixiv.net/", m.images[0].headers["Referer"])
+        assertEquals("https://www.pixiv.net/artworks/153289809", seen[0].getHeader("Referer"))
+    }
+
+    @Test fun `pixiv kisitli eser giris ister`() = runBlocking {
+        pages["/ajax/illust/5"] = """{"error":false,"body":{"illustTitle":"x","userName":"y","illustType":0}}"""
+        pages["/ajax/illust/5/pages"] = """{"error":false,"body":[{"urls":{"small":null,"original":null},"width":1,"height":1}]}"""
+        val a = PixivAdapter(f, base)
+        try { a.analyze("https://www.pixiv.net/artworks/5"); fail() } catch (e: NovaException) { assertEquals(ErrorKind.LOGIN_REQUIRED, e.kind) }
+        try { a.analyze("https://www.pixiv.net/artworks/6"); fail() } catch (e: NovaException) { assertEquals(ErrorKind.FORBIDDEN, e.kind) }
+    }
+
+    @Test fun `reddit galerisi ve video ayrimi`() = runBlocking {
+        fun post(d: String) = """[{"data":{"children":[{"data":$d}]}}]"""
+        pages["/r/a/comments/1.json"] = post("""{"title":"T","author":"u","gallery_data":{"items":[{"media_id":"m1"},{"media_id":"m2"}]},"media_metadata":{"m1":{"s":{"u":"https://preview.redd.it/m1.jpg?s=1","x":10,"y":20}},"m2":{"s":{"u":"https://preview.redd.it/m2.png?s=1","x":10,"y":20}}}}""")
+        pages["/r/a/comments/2.json"] = post("""{"title":"V","author":"u","url_overridden_by_dest":"https://v.redd.it/x"}""")
+        val a = RedditAdapter(f, base)
+        assertEquals(listOf("https://i.redd.it/m1.jpg", "https://i.redd.it/m2.png"), a.analyze("https://www.reddit.com/r/a/comments/1/t/")!!.images.map { it.url })
+        assertNull(a.analyze("https://www.reddit.com/r/a/comments/2/t/"))
+    }
+
+    @Test fun `diger gorsel siteleri`() = runBlocking {
+        pages["/oembed"] = """{"type":"photo","title":"D","author_name":"a","url":"https://w/x.jpg","width":"800","height":"600"}"""
+        pages["/projects/Ab1.json"] = """{"title":"A","user":{"full_name":"N"},"assets":[{"asset_type":"image","image_url":"https://c/1.jpg","width":5,"height":6},{"asset_type":"video"}]}"""
+        pages["/services/oembed/"] = """{"type":"photo","title":"F","author_name":"a","url":"https://live.staticflickr.com/1_b.jpg","width":1024,"height":768}"""
+        pages["/api/read/json"] = """var tumblr_api_read = {"posts":[{"slug":"bir-iki","photos":[{"photo-url-1280":"https://t/1.jpg","width":9,"height":8}],"photo-caption":""}]};"""
+        assertEquals(800, DeviantArtAdapter(f, base).analyze("https://www.deviantart.com/a/art/x-1")!!.images[0].width)
+        assertEquals(1, ArtStationAdapter(f, base).analyze("https://www.artstation.com/artwork/Ab1")!!.images.size)
+        assertEquals("F", FlickrAdapter(f, base).analyze("https://www.flickr.com/photos/a/1")!!.title)
+        val t = TumblrAdapter(f, base).analyze("https://www.tumblr.com/staff/123456789/bir-iki")!!
+        assertEquals("bir iki", t.title); assertEquals("staff", t.author)
+    }
+
+    @Test fun `yt-dlp kaliteleri yalnizca var olanlar`() {
+        val m = YtInfo.parse("""{"title":"V","uploader":"K","duration":100,"extractor_key":"Youtube","formats":[
+            {"ext":"mhtml","format_note":"storyboard","vcodec":"none","acodec":"none","height":90},
+            {"ext":"m4a","vcodec":"none","acodec":"mp4a","filesize":1000},
+            {"ext":"mp4","vcodec":"avc1.6","acodec":"none","height":1080,"width":1920,"fps":30,"filesize":50000},
+            {"ext":"webm","vcodec":"vp9","acodec":"none","height":1080,"width":1920,"fps":30,"filesize":40000},
+            {"ext":"webm","vcodec":"none","acodec":"opus","filesize":900},
+            {"ext":"mp4","vcodec":"avc1","acodec":"mp4a","height":360,"width":640,"fps":null,"filesize_approx":9000,"url":"https://p"}],
+            "subtitles":{"tr":[{}],"live_chat":[{}]},"automatic_captions":{"en":[{}],"fr":[{}]}}""".replace("\n", ""), "https://youtu.be/x", "YouTube")
+        val v = m.videos.single()
+        assertEquals(listOf("1080p", "360p"), v.qualities.map { it.label })
+        assertEquals(51000L, v.qualities[0].sizeBytes); assertEquals("H.264", v.qualities[0].codec); assertFalse(v.qualities[0].sizeIsEstimate)
+        assertEquals(listOf("tr" to false, "en" to true), v.subtitles.map { it.lang to it.automatic }); assertTrue(v.hasWebm); assertEquals("https://p", v.previewUrl)
+    }
+
+    @Test fun `yt-dlp dikey video ve coklu oge`() {
+        val e = """{"title":"a","formats":[{"ext":"mp4","vcodec":"h264","height":1920,"width":1080}]}"""
+        val m = YtInfo.parse("""{"_type":"playlist","title":"P","entries":[$e,$e]}""", "https://x.com/a", "X")
+        assertEquals(listOf(1, 2), m.videos.map { it.playlistItem }); assertEquals("1080p", m.videos[0].qualities[0].label); assertTrue("height=1920" in m.videos[0].qualities[0].selector!!)
+    }
+
+    @Test fun `drm ve bos yanit`() {
+        for ((json, kind) in listOf("""{"title":"a","formats":[{"has_drm":true,"vcodec":"avc1","height":1}]}""" to ErrorKind.DRM, """{"title":"a","formats":[]}""" to ErrorKind.UNSUPPORTED, "" to ErrorKind.UNSUPPORTED))
+            try { YtInfo.parse(json, "https://a.com", null); fail() } catch (e: NovaException) { assertEquals(kind, e.kind) }
+    }
+}

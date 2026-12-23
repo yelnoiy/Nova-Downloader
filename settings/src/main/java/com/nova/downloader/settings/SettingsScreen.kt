@@ -1,0 +1,244 @@
+package com.nova.downloader.settings
+
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.StatFs
+import android.os.Environment
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewModelScope
+import com.nova.downloader.core.*
+import com.nova.downloader.database.DownloadDao
+import com.nova.downloader.engine.DownloadManager
+import com.nova.downloader.engine.YtDlp
+import com.nova.downloader.ui.*
+import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import javax.inject.Inject
+import kotlin.math.roundToInt
+
+data class Storage(val total: Long, val free: Long)
+
+fun readStorage(): Storage = runCatching { StatFs(Environment.getExternalStorageDirectory().path).let { Storage(it.totalBytes, it.availableBytes) } }.getOrDefault(Storage(0, 0))
+
+@HiltViewModel
+class SettingsViewModel @Inject constructor(
+    @ApplicationContext private val context: Context, private val repo: SettingsRepository, private val updates: UpdateCenter, val config: UpdateConfig,
+    private val dao: DownloadDao, private val manager: DownloadManager, private val yt: YtDlp, private val sessions: SessionStore
+) : ViewModel() {
+    val settings: StateFlow<NovaSettings?> = repo.settings.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+    val update = updates.state
+    val updatesEnabled get() = updates.enabled
+    val message = MutableStateFlow<String?>(null)
+    val engine = MutableStateFlow("")
+    val engineBusy = MutableStateFlow(false)
+
+    init { viewModelScope.launch { engine.value = runCatching { yt.version() }.getOrNull() ?: "kurulamadı" } }
+
+    fun set(f: (NovaSettings) -> NovaSettings) { viewModelScope.launch { repo.update(f) } }
+    fun folder(uri: Uri?) {
+        if (uri == null) return
+        runCatching { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION) }
+            .onSuccess { set { s -> s.copy(folderUri = uri.toString(), folderLabel = Uri.decode(uri.lastPathSegment.orEmpty()).substringAfter(':').ifEmpty { "Seçilen klasör" }) } }
+            .onFailure { message.value = "Bu klasöre erişim izni alınamadı." }
+    }
+    fun clearHistory() { viewModelScope.launch { dao.clearHistory(); message.value = "İndirme geçmişi temizlendi. Dosyalar silinmedi." } }
+    fun clean() { viewModelScope.launch { val n = manager.cleanLeftovers(); message.value = if (n > 0) "${Format.bytes(n)} yer açıldı." else "Temizlenecek yarım dosya yok." } }
+    fun signOut() { sessions.clear(); message.value = "Tarayıcı oturumları kapatıldı." }
+    fun checkUpdate() = updates.check(false)
+    fun download() = updates.download()
+    fun installIntent(f: java.io.File) = updates.installIntent(f)
+    fun updateEngine() {
+        viewModelScope.launch {
+            engineBusy.value = true
+            message.value = try { if (yt.update()) "Medya altyapısı güncellendi." else "Medya altyapısı zaten güncel." } catch (e: java.io.IOException) { Errors.userMessage(Errors.from(e)) }
+            engine.value = runCatching { yt.version() }.getOrNull() ?: engine.value
+            engineBusy.value = false
+        }
+    }
+}
+
+@Composable
+fun SettingsRoute(vm: SettingsViewModel = hiltViewModel()) {
+    val s by vm.settings.collectAsStateWithLifecycle()
+    val update by vm.update.collectAsStateWithLifecycle()
+    val message by vm.message.collectAsStateWithLifecycle()
+    val engine by vm.engine.collectAsStateWithLifecycle()
+    val busy by vm.engineBusy.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { vm.folder(it) }
+    s?.let {
+        SettingsScreen(it, vm::set, readStorage(), { picker.launch(null) }, vm::clearHistory, vm::clean, vm::signOut, vm.config.versionName, vm.updatesEnabled, update, vm::checkUpdate, vm::download,
+            { f -> context.startActivity(vm.installIntent(f)) }, engine, busy, vm::updateEngine, message) { vm.message.value = null }
+    }
+}
+
+@Composable
+fun SettingsScreen(
+    s: NovaSettings, set: ((NovaSettings) -> NovaSettings) -> Unit, storage: Storage, onFolder: () -> Unit, onClearHistory: () -> Unit, onClean: () -> Unit, onSignOut: () -> Unit,
+    version: String, updatesEnabled: Boolean, update: UpdateState, onCheck: () -> Unit, onDownload: () -> Unit, onInstall: (java.io.File) -> Unit,
+    engine: String, engineBusy: Boolean, onEngine: () -> Unit, message: String?, onMessageSeen: () -> Unit
+) {
+    var ask by rememberSaveable { mutableStateOf<String?>(null) }
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
+        item { ScreenHeader("Ayarlar") }
+        if (message != null) item { Notice(message, color = nova.accentText, icon = NovaIcons.Info) { GhostButton("Tamam", onMessageSeen) } }
+        item { UpdatePanel(version, updatesEnabled, update, onCheck, onDownload, onInstall, s.autoUpdate) { v -> set { it.copy(autoUpdate = v) } } }
+        item {
+            Group("İndirme") {
+                Slide("Aynı anda indirme", s.maxConcurrent, 1..10) { v -> set { it.copy(maxConcurrent = v) } }
+                Slide("Dosya başına bağlantı", s.connections, 1..16) { v -> set { it.copy(connections = v) } }
+                Slide("Hatada yeniden deneme", s.maxRetries, 0..20) { v -> set { it.copy(maxRetries = v) } }
+                Label("Hız sınırı", if (s.speedLimit == 0L) "Sınırsız" else Format.speed(s.speedLimit))
+                Choices(listOf(0L to "Sınırsız", 512L shl 10 to "512 KB/sn", 1L shl 20 to "1 MB/sn", 3L shl 20 to "3 MB/sn", 10L shl 20 to "10 MB/sn"), s.speedLimit) { v -> set { it.copy(speedLimit = v) } }
+                SwitchRow("Yalnızca Wi-Fi", "Mobil veride indirmeler bekler.", s.network == NetworkPolicy.WIFI_ONLY) { v -> set { it.copy(network = if (v) NetworkPolicy.WIFI_ONLY else NetworkPolicy.ANY) } }
+                SwitchRow("Otomatik devam ettir", "Ağ gelince ya da uygulama açılınca kaldığı yerden sürer.", s.autoResume) { v -> set { it.copy(autoResume = v) } }
+                SwitchRow("Bitince bildir", null, s.notifyDone) { v -> set { it.copy(notifyDone = v) } }
+            }
+        }
+        item {
+            Group("Klasör ve dosya adı") {
+                Label("İndirme klasörü", if (s.folderUri.isEmpty()) "İndirilenler/NOVA" else s.folderLabel)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    GhostButton("Klasör seç", onFolder, icon = NovaIcons.Folder)
+                    if (s.folderUri.isNotEmpty()) GhostButton("Varsayılana dön", { set { it.copy(folderUri = "", folderLabel = "") } })
+                }
+                Template("Video adı", s.videoTemplate) { v -> set { it.copy(videoTemplate = v) } }
+                Template("Görsel adı", s.imageTemplate) { v -> set { it.copy(imageTemplate = v) } }
+                Text("Kullanılabilenler: ${Names.placeholders.joinToString(" ")}", style = MaterialTheme.typography.bodySmall, color = nova.muted)
+            }
+        }
+        item {
+            Group("Görünüm ve gizlilik") {
+                Label("Tema", null)
+                Choices(listOf(ThemeMode.DARK to "Koyu", ThemeMode.LIGHT to "Açık", ThemeMode.SYSTEM to "Sistem"), s.theme) { v -> set { it.copy(theme = v) } }
+                SwitchRow("Panodaki bağlantıyı öner", "Uygulama açıkken kopyaladığın bağlantı ana ekranda önerilir.", s.clipboardWatch) { v -> set { it.copy(clipboardWatch = v) } }
+                SwitchRow("Tarayıcı oturumumu kullan", "Dahili tarayıcıda giriş yaptığın sitelerden indirirken o oturum kullanılır. YouTube hariçtir.", s.useSessions) { v -> set { it.copy(useSessions = v) } }
+                GhostButton("Tarayıcı oturumlarını kapat", { ask = "oturum" }, icon = NovaIcons.Trash)
+            }
+        }
+        item {
+            Group("Depolama") {
+                if (storage.total > 0) { NovaProgress((storage.total - storage.free).toFloat() / storage.total); Text("${Format.bytes(storage.free)} boş, toplam ${Format.bytes(storage.total)}", style = MaterialTheme.typography.bodySmall, color = nova.muted) }
+                GhostButton("Yarım kalan dosyaları temizle", onClean, icon = NovaIcons.Refresh)
+                GhostButton("İndirme geçmişini temizle", { ask = "gecmis" }, icon = NovaIcons.Trash, danger = true)
+            }
+        }
+        item {
+            Group("Medya altyapısı") {
+                Label("yt-dlp", engine.ifEmpty { "Okunuyor" })
+                Text("Siteler değiştikçe video indirme bozulabilir. Önce bunu güncellemeyi dene.", style = MaterialTheme.typography.bodySmall, color = nova.muted)
+                GhostButton(if (engineBusy) "Güncelleniyor" else "Altyapıyı güncelle", onEngine, icon = NovaIcons.Refresh, enabled = !engineBusy)
+            }
+        }
+        item {
+            Text("NOVA $version, GPL-3.0 lisansıyla sunulur; yt-dlp, FFmpeg ve youtubedl-android kullanır. DRM korumalı içerikleri indirmez. Yalnızca indirme hakkın olan içerikler için kullan.",
+                Modifier.padding(bottom = 12.dp), style = MaterialTheme.typography.bodySmall, color = nova.muted)
+        }
+    }
+    ask?.let { what ->
+        Confirm(if (what == "gecmis") "Geçmiş temizlensin mi?" else "Oturumlar kapatılsın mı?",
+            if (what == "gecmis") "Kitaplıktaki kayıtlar silinir. İndirdiğin dosyalar telefonda kalır." else "Dahili tarayıcıda giriş yaptığın bütün siteler için yeniden giriş yapman gerekir.",
+            if (what == "gecmis") "Geçmişi temizle" else "Oturumları kapat", { ask = null }) { ask = null; if (what == "gecmis") onClearHistory() else onSignOut() }
+    }
+}
+
+@Composable
+fun Confirm(title: String, text: String, action: String, onDismiss: () -> Unit, onConfirm: () -> Unit) = AlertDialog(
+    onDismiss, { TextButton(onConfirm) { Text(action, color = nova.error) } }, dismissButton = { TextButton(onDismiss) { Text("Vazgeç", color = nova.text) } },
+    title = { Text(title, style = MaterialTheme.typography.titleLarge) }, text = { Text(text, style = MaterialTheme.typography.bodyMedium) }, containerColor = nova.surface, titleContentColor = nova.text, textContentColor = nova.muted
+)
+
+@Composable
+fun UpdatePanel(version: String, enabled: Boolean, state: UpdateState, onCheck: () -> Unit, onDownload: () -> Unit, onInstall: (java.io.File) -> Unit, auto: Boolean?, onAuto: (Boolean) -> Unit) {
+    Panel {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            val (title, text) = when (state) {
+                is UpdateState.Available -> "NOVA ${state.info.versionName} hazır" to state.info.notes.ifBlank { "Yeni sürümü indirip kurabilirsin." }
+                is UpdateState.Downloading -> "NOVA ${state.info.versionName} indiriliyor" to "%${(state.fraction * 100).toInt()} · ${Format.bytes(state.info.size)}"
+                is UpdateState.Ready -> "NOVA ${state.info.versionName} kurulmaya hazır" to "Kurulumu Android onaylatır. İndirmelerin ve ayarların korunur."
+                is UpdateState.Failed -> "Güncelleme yapılamadı" to state.message
+                UpdateState.Checking -> "NOVA $version" to "Yeni sürüm aranıyor"
+                UpdateState.Current -> "NOVA $version" to "En yeni sürümü kullanıyorsun."
+                UpdateState.Idle -> "NOVA $version" to if (enabled) "Yeni sürümler GitHub'dan alınır." else "Bu derlemede güncelleme adresi tanımlı değil."
+            }
+            Text(title, style = MaterialTheme.typography.titleMedium, color = nova.text)
+            Text(text, style = MaterialTheme.typography.bodyMedium, color = nova.muted)
+            if (state is UpdateState.Downloading) NovaProgress(state.fraction)
+            if (enabled) when (state) {
+                is UpdateState.Available -> PrimaryButton("Güncellemeyi indir · ${Format.bytes(state.info.size)}", onDownload, Modifier.fillMaxWidth(), NovaIcons.Download)
+                is UpdateState.Ready -> PrimaryButton("Kur", { onInstall(state.file) }, Modifier.fillMaxWidth(), NovaIcons.Up)
+                is UpdateState.Downloading -> Unit
+                else -> GhostButton("Güncellemeleri denetle", onCheck, icon = NovaIcons.Refresh, enabled = state != UpdateState.Checking)
+            }
+            if (enabled && auto != null) SwitchRow("Güncellemeleri kendiliğinden denetle", "Yeni sürüm çıkınca haber verir.", auto, onAuto)
+        }
+    }
+}
+
+@Composable
+private fun Group(title: String, content: @Composable ColumnScope.() -> Unit) = Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    SectionTitle(title); Panel(Modifier.fillMaxWidth()) { Column(verticalArrangement = Arrangement.spacedBy(10.dp), content = content) }
+}
+
+@Composable
+private fun Label(title: String, value: String?) = Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+    Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall, color = nova.text)
+    value?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = nova.accentText) }
+}
+
+@Composable
+private fun Slide(title: String, value: Int, range: IntRange, onChange: (Int) -> Unit) {
+    var v by remember(value) { mutableFloatStateOf(value.toFloat()) }
+    Column {
+        Label(title, v.roundToInt().toString())
+        Slider(v, { v = it }, Modifier.semantics { contentDescription = title }, valueRange = range.first.toFloat()..range.last.toFloat(), onValueChangeFinished = { onChange(v.roundToInt()) },
+            colors = androidx.compose.material3.SliderDefaults.colors(inactiveTrackColor = nova.raised))
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun <T> Choices(options: List<Pair<T, String>>, selected: T, onSelect: (T) -> Unit) = FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    options.forEach { (v, t) -> Pill(t, v == selected, { onSelect(v) }) }
+}
+
+@Composable
+private fun Template(title: String, value: String, onChange: (String) -> Unit) {
+    var text by rememberSaveable { mutableStateOf(value) }
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Label(title, null)
+        BasicTextField(text, { text = it.take(120); onChange(text) }, Modifier.fillMaxWidth().clip(ControlShape).background(nova.bg).border(1.dp, nova.line, ControlShape).padding(horizontal = 12.dp, vertical = 14.dp).semantics { contentDescription = title },
+            textStyle = MaterialTheme.typography.bodyMedium.copy(color = nova.text), cursorBrush = SolidColor(nova.accentText), singleLine = true)
+        Text("Örnek: ${Names.apply(text, "Başlık", "Sanatçı", "YouTube", "1080p")}", style = MaterialTheme.typography.bodySmall, color = nova.muted)
+    }
+}

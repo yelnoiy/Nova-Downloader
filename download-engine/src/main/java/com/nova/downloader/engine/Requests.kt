@@ -1,0 +1,77 @@
+package com.nova.downloader.engine
+
+import com.nova.downloader.core.AudioFormat
+import com.nova.downloader.core.Container
+import com.nova.downloader.core.FileItem
+import com.nova.downloader.core.FileTypes
+import com.nova.downloader.core.ImageItem
+import com.nova.downloader.core.MediaAnalysis
+import com.nova.downloader.core.MediaKind
+import com.nova.downloader.core.Names
+import com.nova.downloader.core.NovaSettings
+import com.nova.downloader.core.Quality
+import com.nova.downloader.core.SubtitleFormat
+import com.nova.downloader.core.Transport
+import com.nova.downloader.core.VideoSource
+import com.nova.downloader.database.DownloadEntity
+
+data class VideoChoice(
+    val source: VideoSource, val quality: Quality?, val container: Container = Container.MP4, val audio: AudioFormat? = null,
+    val subtitles: List<String> = emptyList(), val autoSubtitles: Boolean = false, val subtitleFormat: SubtitleFormat = SubtitleFormat.SRT, val asMovie: Boolean = false
+)
+
+/** Ekranlardaki seçimleri merkezi kuyruğun kayıtlarına çevirir. */
+object Requests {
+    fun video(m: MediaAnalysis, c: VideoChoice, s: NovaSettings): DownloadEntity {
+        val title = if (m.videos.size > 1 && c.source.label.isNotBlank()) "${m.title} - ${c.source.label}".takeIf { c.source.label != m.title } ?: m.title else m.title
+        val label = if (c.audio != null) "ses" else c.quality?.label?.takeIf { c.quality.height > 0 }
+        val template = if (label == null) s.videoTemplate.replace(Regex("[\\[(]?\\{kalite}[])]?"), "") else s.videoTemplate
+        val name = Names.apply(template, title, m.author, m.platform, label, c.source.playlistItem)
+        val kind = when { c.audio != null || m.kind == MediaKind.AUDIO -> MediaKind.AUDIO; c.asMovie -> MediaKind.MOVIE; else -> MediaKind.VIDEO }
+        // Doğrudan dosyadan ses çıkarmak dönüştürme gerektirir; bu iş yt-dlp + FFmpeg'e verilir.
+        val direct = c.source.transport == Transport.HTTP && c.audio == null
+        return DownloadEntity(
+            url = if (direct) c.quality?.directUrl ?: c.source.url else c.source.url, pageUrl = m.pageUrl, title = title, fileName = name,
+            folder = if (c.asMovie) Names.sanitize(m.title) else "", kind = kind, transport = if (direct) Transport.HTTP else Transport.YTDLP,
+            thumbnail = m.thumbnail, platform = m.platform, quality = c.audio?.ext?.uppercase() ?: label, headers = headersToJson(c.source.headers),
+            options = if (direct) "{}" else YtOptions(selector(c), c.container, c.audio, c.subtitles, c.autoSubtitles, c.subtitleFormat, c.source.playlistItem,
+                if (c.audio == null) c.quality?.sizeBytes ?: -1 else -1).toJson(),
+            totalBytes = c.quality?.sizeBytes?.takeIf { c.audio == null } ?: -1
+        )
+    }
+
+    private fun selector(c: VideoChoice): String? {
+        val sel = c.quality?.selector ?: return null
+        val h = Regex("height=(\\d+)").find(sel)?.groupValues?.get(1) ?: return sel
+        return when (c.container) {
+            Container.WEBM -> "bv*[height=$h][ext=webm]+ba[ext=webm]/b[height=$h][ext=webm]"
+            Container.MKV -> "bv*[height=$h]+ba/b[height=$h]/bv*[height=$h]"
+            Container.MP4 -> sel
+        }
+    }
+
+    fun images(m: MediaAnalysis, picked: List<Int>, s: NovaSettings): List<DownloadEntity> = picked.map { i ->
+        val item = m.images[i]
+        DownloadEntity(
+            url = item.url, pageUrl = m.pageUrl, title = m.title, fileName = imageName(m, i, s), folder = m.folder.orEmpty(), kind = MediaKind.IMAGE, transport = Transport.HTTP,
+            thumbnail = item.thumbUrl, platform = m.platform, quality = item.width?.let { w -> item.height?.let { "$w×$it" } }, headers = headersToJson(item.headers), totalBytes = item.sizeBytes ?: -1
+        )
+    }
+
+    fun zip(m: MediaAnalysis, picked: List<Int>, s: NovaSettings): DownloadEntity = DownloadEntity(
+        url = m.pageUrl, pageUrl = m.pageUrl, title = m.title, fileName = Names.apply(s.imageTemplate, m.title, m.author, m.platform), folder = m.folder.orEmpty(),
+        kind = MediaKind.GALLERY, transport = Transport.BUNDLE, thumbnail = m.thumbnail ?: m.images[picked[0]].thumbUrl, platform = m.platform, quality = "${picked.size} görsel",
+        headers = headersToJson(m.images[picked[0]].headers), options = BundleTask.toJson(picked.map { BundleItem(m.images[it].url, imageName(m, it, s), m.images[it].headers) })
+    )
+
+    private fun imageName(m: MediaAnalysis, i: Int, s: NovaSettings): String {
+        val ext = FileTypes.extOf(m.images[i].url).takeIf { it in FileTypes.image }
+        val name = Names.apply(s.imageTemplate, m.title, m.author, m.platform, index = if (m.images.size > 1) i + 1 else null)
+        return if (ext == null) name else "$name.$ext"
+    }
+
+    fun file(m: MediaAnalysis, f: FileItem) = DownloadEntity(
+        url = f.url, pageUrl = m.pageUrl, title = f.name, fileName = f.name, folder = m.folder.orEmpty(), kind = MediaKind.FILE, transport = Transport.HTTP,
+        thumbnail = m.thumbnail, platform = m.platform, headers = headersToJson(f.headers), totalBytes = f.sizeBytes ?: -1
+    )
+}
