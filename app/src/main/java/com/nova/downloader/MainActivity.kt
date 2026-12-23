@@ -105,7 +105,13 @@ object Showing {
     var browserUrl by mutableStateOf<String?>(null)
 }
 
-private fun NavHostController.tab(route: String) = navigate(route) { popUpTo("ana") { saveState = true }; launchSingleTop = true; restoreState = true }
+private val fullScreens = setOf("oynatici", "gorsel-ac", "tarayici")
+
+/** Ana sayfaya "restoreState" ile gidilmez: az önce kapatılan ekranı (örneğin tarayıcıyı) geri açar. */
+private fun NavHostController.tab(route: String) {
+    popBackStack("ana", inclusive = false, saveState = currentDestination?.route !in fullScreens)
+    if (route != "ana") navigate(route) { launchSingleTop = true; restoreState = true }
+}
 
 @Composable
 private fun NovaRoot(vm: MainViewModel) {
@@ -134,7 +140,7 @@ private fun NovaRoot(vm: MainViewModel) {
     val browse = { url: String? -> Showing.browserUrl = url; nav.navigate("tarayici") { launchSingleTop = true } }
     val play = { r: PlayerRequest -> Showing.player = r; nav.navigate("oynatici") { launchSingleTop = true } }
     val view = { r: ViewerRequest -> Showing.viewer = r; nav.navigate("gorsel-ac") { launchSingleTop = true } }
-    val full = current == "oynatici" || current == "gorsel-ac" || current == "tarayici"
+    val full = current in fullScreens
 
     BoxWithConstraints(Modifier.fillMaxSize().background(nova.bg)) {
         val wide = maxWidth >= 600.dp

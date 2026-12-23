@@ -21,7 +21,7 @@ enum class ErrorKind(val message: String, val retryable: Boolean = false) {
     NETWORK("İnternet bağlantısı kesildi.", true),
     STORAGE_FULL("Telefonda yeterli boş alan yok."),
     STORAGE("Dosya indirme klasörüne yazılamadı. Ayarlardan klasörü kontrol et."),
-    UNSUPPORTED("Bu sayfada indirilebilir bir medya bulunamadı."),
+    UNSUPPORTED("Bu sayfada indirilebilir bir medya bulunamadı. Video oynat tuşuna basınca yükleniyorsa sayfayı açıp başlat, sonra \"Medyayı bul\" düğmesine bas."),
     DRM("Bu içerik DRM ile korunuyor. NOVA korumalı içerikleri indirmez."),
     CORRUPT("İnen dosya eksik veya bozuk.", true),
     CHANGED("Dosya sunucuda değişmiş; indirme baştan başlatılıyor.", true),

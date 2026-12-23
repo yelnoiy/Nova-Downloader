@@ -17,7 +17,10 @@ Motor, analiz, adaptörler, güncelleyici ve ekranlar otomatik testlerden geçer
 
 - Gerçek telefonda çalışma, pil ve bellek ölçümü.
 - yt-dlp ve FFmpeg'in telefonda çalışması.
-- Pixiv, YouTube, Instagram ve diğer sitelerin canlı yanıtları. Uygulama bu yüzden site desteğini deneysel gösterir.
+- Pixiv, YouTube, Instagram ve diğer sitelerin canlı yanıtları. Uygulama bu siteleri deneysel gösterir.
+- Sayfayı arkada açıp video arama (WebView yalnızca telefonda çalışır).
+
+Internet Archive canlı sitede denendi: kamu malı bir filmin kaliteleri bulundu, kısa bir film indirildi (`NOVA_ARCHIVE=1` ile `LiveArchiveTest`).
 
 Bilinen sınırlar: büyük dosyalar kaydedilirken kısa süre iki kat yer gerekir; Imgur albümleri desteklenmez; canlı yayınlar indirilmez.
 

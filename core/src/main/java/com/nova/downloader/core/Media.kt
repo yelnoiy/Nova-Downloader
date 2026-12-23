@@ -79,7 +79,9 @@ data class MediaAnalysis(
     val images: List<ImageItem> = emptyList(),
     val file: FileItem? = null,
     /** İndirmeler bu alt klasöre konur (örneğin sanatçı/eser). */
-    val folder: String? = null
+    val folder: String? = null,
+    /** Sayfada oynatıcı izi var ama video adresi HTML'de yok; sayfa çalıştırılırsa bulunabilir. */
+    val maybeVideo: Boolean = false
 )
 
 /** Bir sitenin bağlantısını tanıyıp medya listesine çevirir. */

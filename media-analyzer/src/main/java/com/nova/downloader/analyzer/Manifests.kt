@@ -17,6 +17,14 @@ object Manifests {
         else -> throw NovaException(ErrorKind.UNSUPPORTED, "Yayın listesi okunamadı.")
     }
 
+    /** Ana listenin gösterdiği alt listeler; tarayıcı hepsini ayrı ayrı görür ama tek videodur. */
+    fun children(text: String, base: String): Set<String> {
+        if ("#EXT-X-STREAM-INF" !in text) return emptySet()
+        val lines = text.lines().map { it.trim() }
+        val raw = lines.filter { it.isNotEmpty() && !it.startsWith("#") } + lines.filter { it.startsWith("#EXT-X-MEDIA") || it.startsWith("#EXT-X-I-FRAME") }.mapNotNull { attributes(it)["URI"] }
+        return raw.mapNotNull { runCatching { java.net.URL(java.net.URL(base), it).toString() }.getOrNull() }.toSet()
+    }
+
     fun hls(text: String): Manifest {
         val lines = text.lines().map { it.trim() }
         lines.filter { it.startsWith("#EXT-X-KEY") || it.startsWith("#EXT-X-SESSION-KEY") }.forEach { l ->

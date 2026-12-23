@@ -114,7 +114,7 @@ fun HomeScreen(
                         }
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        PrimaryButton(if (loading) "Analiz ediliyor" else "Analiz et", { onAnalyze(url) }, Modifier.weight(1f), NovaIcons.Search, url.isNotBlank(), loading)
+                        PrimaryButton(if ((state as? AnalysisState.Loading)?.opening == true) "Sayfa açılıyor" else if (loading) "Analiz ediliyor" else "Analiz et", { onAnalyze(url) }, Modifier.weight(1f), NovaIcons.Search, url.isNotBlank(), loading)
                         if (loading) GhostButton("Durdur", onClear, Modifier.heightIn(min = 50.dp)) else GhostButton("Tarayıcı", { onBrowse(null) }, Modifier.heightIn(min = 50.dp), NovaIcons.Globe)
                     }
                 }

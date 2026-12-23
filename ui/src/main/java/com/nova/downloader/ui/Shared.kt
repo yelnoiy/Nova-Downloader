@@ -23,10 +23,10 @@ import com.nova.downloader.core.PlatformAdapter
 @Composable
 fun FailurePanel(error: NovaException, loginUrl: String?, onOpen: (String) -> Unit, pageUrl: String? = null) {
     val login = loginUrl?.takeIf { error.kind in setOf(ErrorKind.LOGIN_REQUIRED, ErrorKind.FORBIDDEN, ErrorKind.BLOCKED) }
-    val page = pageUrl?.takeIf { error.kind == ErrorKind.BLOCKED }
+    val page = pageUrl?.takeIf { error.kind in setOf(ErrorKind.BLOCKED, ErrorKind.UNSUPPORTED, ErrorKind.FORBIDDEN, ErrorKind.UNKNOWN) }
     Notice(Errors.userMessage(error), action = if (login == null && page == null) null else { {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            page?.let { GhostButton("Gönderiyi aç", { onOpen(it) }, icon = NovaIcons.Globe) }
+            page?.let { GhostButton(if (error.kind == ErrorKind.BLOCKED) "Gönderiyi aç" else "Sayfayı aç", { onOpen(it) }, icon = NovaIcons.Globe) }
             login?.let { GhostButton(if (page == null) "Tarayıcıda giriş yap" else "Giriş yap", { onOpen(it) }, icon = NovaIcons.Globe.takeIf { page == null }) }
         }
     } })
@@ -45,7 +45,7 @@ fun PlatformList(title: String, platforms: List<PlatformAdapter>) {
                 }
             }
         }
-        if (platforms.any { !it.verified }) Text("Site desteği deneysel: canlı sitelerde henüz tek tek doğrulanmadı ve siteler değiştikçe bozulabilir.", style = MaterialTheme.typography.bodySmall, color = nova.muted)
+        if (platforms.any { !it.verified }) Text("Deneysel siteler canlı olarak henüz doğrulanmadı ve siteler değiştikçe bozulabilir.", style = MaterialTheme.typography.bodySmall, color = nova.muted)
     }
 }
 

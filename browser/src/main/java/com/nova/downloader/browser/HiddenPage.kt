@@ -1,0 +1,82 @@
+package com.nova.downloader.browser
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.view.View
+import android.webkit.CookieManager
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
+import android.webkit.WebSettings
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import com.nova.downloader.analyzer.PageSniffer
+import com.nova.downloader.analyzer.SniffedMedia
+import com.nova.downloader.analyzer.SniffedPage
+import com.nova.downloader.core.Urls
+import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import org.json.JSONTokener
+import java.util.concurrent.ConcurrentHashMap
+import javax.inject.Inject
+import javax.inject.Singleton
+
+/**
+ * Sayfayı ekranda göstermeden açar ve oynatıcının istediği video adreslerini toplar.
+ * Yalnızca sayfadaki <video> öğelerini sessizce başlatmayı dener; düğmelere basmaz, engelleri aşmaz.
+ */
+@Singleton
+class HiddenPage @Inject constructor(@ApplicationContext private val context: Context) : PageSniffer {
+    @SuppressLint("SetJavaScriptEnabled")
+    override suspend fun sniff(url: String): SniffedPage? = withContext(Dispatchers.Main) {
+        val found = ConcurrentHashMap<String, Map<String, String>>()
+        val loaded = CompletableDeferred<Unit>()
+        val web = try { WebView(context) } catch (e: RuntimeException) { return@withContext null /* Telefonda WebView yok ya da güncelleniyor. */ }
+        try {
+            web.settings.apply {
+                javaScriptEnabled = true; domStorageEnabled = true; useWideViewPort = true; loadWithOverviewMode = true
+                allowFileAccess = false; allowContentAccess = false; mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW; safeBrowsingEnabled = true
+                // Sesli oynatma engelli kalır; arkada beklenmedik ses çıkmaz.
+                mediaPlaybackRequiresUserGesture = true
+            }
+            CookieManager.getInstance().setAcceptThirdPartyCookies(web, false)
+            web.webViewClient = object : WebViewClient() {
+                // Reklam betiklerinin sayfayı başka siteye götürmesine izin verilmez.
+                override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean =
+                    request.url.scheme !in setOf("http", "https") || request.isForMainFrame && !request.isRedirect && Urls.host(request.url.toString()) != Urls.host(url)
+                override fun onPageFinished(view: WebView, u: String) { loaded.complete(Unit) }
+                override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
+                    val u = request.url.toString()
+                    if (MediaSniffer.isMedia(u)) found[MediaSniffer.whole(u)] = MediaSniffer.headers(request.requestHeaders)
+                    return null
+                }
+            }
+            web.measure(View.MeasureSpec.makeMeasureSpec(1080, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(1920, View.MeasureSpec.EXACTLY))
+            web.layout(0, 0, 1080, 1920)
+            web.onResume()
+            web.loadUrl(url)
+            withTimeoutOrNull(LOAD_MS) { while (!loaded.isCompleted && found.isEmpty()) delay(200) }
+            web.evaluateJavascript(PLAY, null)
+            withTimeoutOrNull(PLAYER_MS) { while (found.isEmpty()) delay(200) }
+            // Ana liste ile alt listeler peş peşe gelir; hepsi görülsün diye kısa süre beklenir.
+            if (found.isNotEmpty()) delay(SETTLE_MS)
+            val html = CompletableDeferred<String?>()
+            web.evaluateJavascript("document.documentElement.outerHTML") { raw -> html.complete(raw?.let { runCatching { JSONTokener(it).nextValue() as? String }.getOrNull() }) }
+            val page = web.url?.takeIf { Urls.isValid(it) } ?: url
+            withTimeoutOrNull(3_000) { html.await() }?.let { h -> MediaSniffer.inPage(h, page).forEach { found.putIfAbsent(MediaSniffer.whole(it), emptyMap()) } }
+            SniffedPage(page, web.title.orEmpty(), found.map { SniffedMedia(it.key, it.value) }).takeIf { it.videos.isNotEmpty() }
+        } finally {
+            web.stopLoading(); web.destroy()
+        }
+    }
+
+    private companion object {
+        const val LOAD_MS = 20_000L
+        const val PLAYER_MS = 7_000L
+        const val SETTLE_MS = 1_500L
+        const val PLAY = "document.querySelectorAll('video').forEach(function(v){v.muted=true;var p=v.play();if(p)p.catch(function(){})})"
+    }
+}

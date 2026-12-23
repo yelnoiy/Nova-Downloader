@@ -81,6 +81,46 @@ class AnalyzerTest {
         fails(ErrorKind.BLOCKED) { UniversalAnalyzer(PageFetcher(OkHttpClient()), setOf(blocked)).analyze(url("/reel")) }
     }
 
+    private fun session(sniff: suspend (String) -> SniffedPage?) = AnalysisSession(analyzer, object : PageSniffer { override suspend fun sniff(url: String) = sniff(url) })
+    private fun AnalysisSession.await(s: Section): AnalysisState = runBlocking { kotlinx.coroutines.withTimeout(10_000) { while (state(s).value.let { it is AnalysisState.Idle || it is AnalysisState.Loading }) kotlinx.coroutines.delay(20); state(s).value } }
+
+    @Test fun `video htmlde yoksa sayfa arkada acilir`() {
+        html("/film", "<title>Film</title><img src='/afis.jpg'><iframe src='/oynatici'></iframe>"); html("/oynatici", "<div id=p></div>")
+        pages["/m.m3u8"] = MockResponse().setHeader("Content-Type", "application/x-mpegurl").setBody(master)
+        pages["/a.m3u8"] = MockResponse().setHeader("Content-Type", "application/x-mpegurl").setBody("#EXTM3U\n#EXTINF:4,\n1.ts\n#EXT-X-ENDLIST")
+        val s = session { SniffedPage(it, "Film", listOf(SniffedMedia(url("/a.m3u8")), SniffedMedia(url("/m.m3u8"), mapOf("Referer" to url("/oynatici"), "User-Agent" to "WV")))) }
+        s.submit(url("/film"), Section.VIDEO)
+        val m = (s.await(Section.VIDEO) as AnalysisState.Ready).media
+        val v = m.videos.single()
+        assertEquals(listOf("1080p", "720p"), v.qualities.map { it.label }); assertEquals(url("/oynatici"), v.headers["Referer"]); assertEquals("Film", m.title); assertTrue(m.images.isEmpty())
+    }
+
+    @Test fun `arkada da bulunmazsa afis video sonucu sayilmaz ve sayfa acma onerilir`() {
+        html("/film", "<title>Film</title><img src='/afis.jpg'><video id=x></video>")
+        val s = session { null }; s.submit(url("/film"), Section.VIDEO)
+        val f = s.await(Section.VIDEO) as AnalysisState.Failed
+        assertEquals(ErrorKind.UNSUPPORTED, f.error.kind); assertEquals(url("/film"), f.openUrl)
+    }
+
+    @Test fun `gorsel aramasi ve olu baglanti sayfa actirmaz`() {
+        html("/g", "<title>G</title><img src='/a.jpg'><iframe src='/x'></iframe>")
+        val s = session { throw AssertionError("açılmamalıydı") }
+        s.submit(url("/g"), Section.IMAGE); assertEquals(1, (s.await(Section.IMAGE) as AnalysisState.Ready).media.images.size)
+        s.submit(url("/yok"), Section.VIDEO); assertEquals(ErrorKind.NOT_FOUND, (s.await(Section.VIDEO) as AnalysisState.Failed).error.kind)
+    }
+
+    @Test fun `oynatici ayarindaki goreli kaliteler`() = runBlocking {
+        html("/v", """<title>V</title><script>jw({"sources":[{"file":"\/b\/1.mp4","type":"mp4","height":"1080"},{"file":"/b/2.mp4","label":"480p"}]})</script>""")
+        for (p in listOf("/b/1.mp4", "/b/2.mp4")) pages[p] = MockResponse().setHeader("Content-Type", "video/mp4").setBody("x")
+        assertEquals(listOf("1080p", "480p"), analyzer.analyze(url("/v")).videos.single().qualities.map { it.label })
+    }
+
+    @Test fun `oznitelikteki liste farkli videolari karistirmaz`() = runBlocking {
+        html("/l", """<title>L</title><x-oynatici liste='[{"sources":[{"file":"/1a.mp4","height":"720"},{"file":"/1b.mp4","height":"360"}]},{"sources":[{"file":"/2a.mp4","height":"720"}]}]'></x-oynatici><a href="/1a.mp4">indir</a>""")
+        for (p in listOf("/1a.mp4", "/1b.mp4", "/2a.mp4")) pages[p] = MockResponse().setHeader("Content-Type", "video/mp4").setBody("x")
+        assertEquals(listOf(listOf(720, 360), listOf(720)), analyzer.analyze(url("/l")).videos.map { v -> v.qualities.map { it.height } })
+    }
+
     @Test fun `dash kaliteleri`() {
         val m = Manifests.dash("<MPD mediaPresentationDuration='PT1M40S'><Period><AdaptationSet mimeType='video/mp4' frameRate='30000/1001'><Representation bandwidth='8000000' width='2560' height='1440' codecs='av01.0'/><Representation bandwidth='800000' width='640' height='360' codecs='avc1'/></AdaptationSet><AdaptationSet><Representation bandwidth='128000'/></AdaptationSet></Period></MPD>")
         assertEquals(listOf("1440p", "360p"), m.qualities.map { it.label }); assertEquals(100_000_000L, m.qualities[0].sizeBytes); assertEquals(30, m.qualities[0].fps); assertEquals("AV1", m.qualities[0].codec)

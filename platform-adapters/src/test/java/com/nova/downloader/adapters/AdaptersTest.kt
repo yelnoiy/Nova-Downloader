@@ -88,6 +88,18 @@ class AdaptersTest {
         assertEquals(listOf(1, 2), m.videos.map { it.playlistItem }); assertEquals("1080p", m.videos[0].qualities[0].label); assertTrue("height=1920" in m.videos[0].qualities[0].selector!!)
     }
 
+    @Test fun `internet archive kaliteleri ve bolumler`() = runBlocking {
+        fun f(n: String, h: Int, size: Long, len: String, orig: String? = null) = """{"name":"$n","height":"$h","width":"${h * 16 / 9}","size":"$size","length":"$len","format":"h.264"${orig?.let { ",\"original\":\"$it\"" }.orEmpty()}}"""
+        pages["/metadata/Film"] = """{"metadata":{"title":"Film","creator":"Y"},"files":[${listOf(f("F_1080p.mkv", 1080, 9000, "5752.8"), f("F_PS3.mp4", 1080, 2000, "5752.81"), f("F_1080p.mp4", 480, 600, "95:52", "F_1080p.mkv"), f("F_1080p.ogv", 304, 400, "5752", "F_1080p.mkv")).joinToString()}]}"""
+        pages["/metadata/Dizi"] = """{"metadata":{"title":"Dizi"},"files":[${f("Bölüm 1.mp4", 480, 5, "1500")},${f("Bölüm 2.mp4", 480, 5, "1500")}]}"""
+        pages["/metadata/Yok"] = "{}"; pages["/metadata/Odunc"] = """{"metadata":{"title":"x","access-restricted-item":"true"},"files":[]}"""
+        val a = ArchiveAdapter(f, base)
+        val m = a.analyze("https://archive.org/details/Film?start=1")!!
+        assertEquals(MediaKind.MOVIE, m.kind); assertEquals(listOf("1080p", "480p"), m.videos.single().qualities.map { it.label }); assertEquals("$base/download/Film/F_PS3.mp4", m.videos[0].qualities[0].directUrl)
+        assertEquals(2, a.analyze("https://archive.org/details/Dizi")!!.videos.size)
+        for ((id, k) in listOf("Yok" to ErrorKind.NOT_FOUND, "Odunc" to ErrorKind.FORBIDDEN)) try { a.analyze("https://archive.org/details/$id"); fail() } catch (e: NovaException) { assertEquals(k, e.kind) }
+    }
+
     private fun embed(media: String) = "<script>s.handle({\"require\":[[\"X\",\"init\",[],[{\"contextJSON\":" + org.json.JSONObject.quote("""{"gql_data":{"shortcode_media":$media}}""") + "}]]]})</script>"
     private fun fallback(block: () -> MediaAnalysis?) = object : PlatformAdapter {
         override val id = "y"; override val displayName = "y"; override val section = Section.VIDEO

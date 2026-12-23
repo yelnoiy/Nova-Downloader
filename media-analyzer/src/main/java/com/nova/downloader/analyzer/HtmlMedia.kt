@@ -6,11 +6,12 @@ import com.nova.downloader.core.Urls
 import org.jsoup.Jsoup
 import org.jsoup.nodes.Document
 
-data class FoundVideo(val url: String, val label: String?, val height: Int?, val poster: String?)
+data class FoundVideo(val url: String, val label: String?, val height: Int?, val poster: String?, /** Aynı oynatıcı listesindeki kaynaklar aynı değeri taşır. */ val group: Int = -1)
 
 data class HtmlMedia(
     val title: String, val description: String?, val thumbnail: String?, val movie: Boolean,
-    val videos: List<FoundVideo>, val manifests: List<String>, val images: List<ImageItem>, val frames: List<String>, val subtitles: List<String>
+    val videos: List<FoundVideo>, val manifests: List<String>, val images: List<ImageItem>, val frames: List<String>, val subtitles: List<String>,
+    val player: Boolean = false
 )
 
 /** Bir web sayfasının HTML'inden video, yayın listesi ve görselleri çıkarır. */
@@ -20,11 +21,11 @@ object HtmlParser {
         val poster = meta(doc, "og:image") ?: meta(doc, "twitter:image")
         val videos = LinkedHashMap<String, FoundVideo>()
         val manifests = LinkedHashSet<String>()
-        fun add(raw: String, label: String? = null, height: Int? = null, image: String? = poster) {
+        fun add(raw: String, label: String? = null, height: Int? = null, image: String? = poster, group: Int = -1) {
             val url = absolute(base, raw) ?: return
             when (FileTypes.extOf(url)) {
                 in FileTypes.manifest -> manifests += url
-                in FileTypes.video -> videos.getOrPut(url) { FoundVideo(url, label, height, image) }
+                in FileTypes.video -> videos[url] = videos[url]?.let { if (it.height == null) it.copy(height = height, group = group) else it } ?: FoundVideo(url, label, height, image, group)
             }
         }
         doc.select("video").forEach { v ->
@@ -42,7 +43,14 @@ object HtmlParser {
         listOf("og:video", "og:video:url", "og:video:secure_url", "twitter:player:stream").forEach { k -> meta(doc, k)?.let { add(it) } }
         doc.select("a[href]").forEach { add(it.attr("href"), it.text().take(60).ifBlank { null }) }
         // Oynatıcı ayarları çoğunlukla betiklerin içindedir; kaçışlı "\/" biçimi düzeltilir.
-        val scripts = doc.select("script").joinToString("\n") { it.data() }.replace("\\/", "/").replace("\\u0026", "&").replace("&amp;", "&")
+        // Bazı oynatıcılar ayarı bir öğenin özniteliğinde JSON olarak taşır.
+        val attributes = doc.allElements.flatMap { it.attributes() }.map { it.value.orEmpty() }.filter { it.length > 10 && it.trimStart()[0].let { c -> c == '{' || c == '[' } }
+        val scripts = (doc.select("script").map { it.data() } + attributes).joinToString("\n").replace("\\/", "/").replace("\\u0026", "&").replace("&amp;", "&")
+        // {"file":"/film.mp4","label":"720p"} gibi göreli adresler ve yanlarındaki kalite bilgisi.
+        CONFIG_URL.findAll(scripts).forEach { m ->
+            val end = scripts.indexOf('}', m.range.last).let { if (it < 0) scripts.length else it }.coerceAtMost(m.range.last + 160)
+            add(m.groupValues[1], null, CONFIG_HEIGHT.find(scripts.substring(m.range.last, end))?.groupValues?.get(1)?.toInt(), group = scripts.lastIndexOf('[', m.range.first))
+        }
         MEDIA_URL.findAll(scripts).forEach { add(it.value) }
 
         val movie = meta(doc, "og:type")?.let { it.startsWith("video.movie") || it.startsWith("video.episode") || it.startsWith("video.tv_show") } == true ||
@@ -50,9 +58,10 @@ object HtmlParser {
         return HtmlMedia(
             title = (meta(doc, "og:title") ?: doc.title()).ifBlank { Urls.host(base) }, description = meta(doc, "og:description"),
             thumbnail = poster?.let { absolute(base, it) }, movie = movie,
-            videos = videos.values.toList(), manifests = manifests.toList(), images = images(doc, base),
+            videos = videos.values.sortedBy { it.height == null }, manifests = manifests.toList(), images = images(doc, base),
             frames = doc.select("iframe[src]").map { it.absUrl("src") }.filter { Urls.isValid(it) }.distinct(),
-            subtitles = doc.select("track[src]").map { it.absUrl("src") }.filter { it.isNotEmpty() }
+            subtitles = doc.select("track[src]").map { it.absUrl("src") }.filter { it.isNotEmpty() },
+            player = movie || doc.selectFirst("video, iframe[src], iframe[data-src]") != null || meta(doc, "og:type")?.startsWith("video") == true
         )
     }
 
@@ -97,6 +106,8 @@ object HtmlParser {
     private val SOURCES = listOf("data-src", "data-lazy-src", "data-original", "src")
     private val HEIGHT = Regex("(\\d{3,4})(?:p|\\b)")
     private val MEDIA_URL = Regex("(?:https?:)?//[^\\s\"'<>\\\\]+?\\.(?:m3u8|mpd|mp4|webm|mkv)(?:\\?[^\\s\"'<>\\\\]*)?")
+    private val CONFIG_URL = Regex("[\"'](?:file|src|source|url|hls|video|videoUrl|contentUrl)[\"']?\\s*:\\s*[\"']([^\"'\\s<>]+?\\.(?:m3u8|mpd|mp4|webm|mkv)(?:\\?[^\"'\\s<>]*)?)[\"']")
+    private val CONFIG_HEIGHT = Regex("[\"'](?:label|height|res|size)[\"']\\s*:\\s*[\"']?(\\d{3,4})")
     private val BACKGROUND = Regex("background-image\\s*:\\s*url\\([\"']?([^\"')]+)")
     private val JUNK = Regex("(sprite|/icons?/|favicon|emoji|spacer|blank\\.gif|pixel\\.gif|1x1)", RegexOption.IGNORE_CASE)
     private val MOVIE_LD = Regex("\"@type\"\\s*:\\s*\"(Movie|TVEpisode|TVSeries)\"")

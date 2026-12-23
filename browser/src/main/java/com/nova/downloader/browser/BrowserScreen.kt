@@ -2,6 +2,7 @@ package com.nova.downloader.browser
 
 import android.annotation.SuppressLint
 import android.graphics.Bitmap
+import android.view.ViewGroup
 import android.webkit.CookieManager
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
@@ -45,6 +46,8 @@ import androidx.lifecycle.ViewModel
 import com.nova.downloader.analyzer.AnalysisSession
 import com.nova.downloader.analyzer.HtmlParser
 import com.nova.downloader.analyzer.InstagramEmbed
+import com.nova.downloader.analyzer.PageSniffer
+import com.nova.downloader.analyzer.SniffedMedia
 import com.nova.downloader.core.FileTypes
 import com.nova.downloader.core.ImageItem
 import com.nova.downloader.core.SessionStore
@@ -76,17 +79,24 @@ class WebSessionStore @Inject constructor(settings: com.nova.downloader.core.Set
 
 @Module
 @InstallIn(SingletonComponent::class)
-abstract class BrowserModule { @Binds abstract fun sessions(x: WebSessionStore): SessionStore }
+abstract class BrowserModule {
+    @Binds abstract fun sessions(x: WebSessionStore): SessionStore
+    @Binds abstract fun sniffer(x: HiddenPage): PageSniffer
+}
 
 @HiltViewModel
 class BrowserViewModel @Inject constructor(private val session: AnalysisSession) : ViewModel() {
     fun analyze(url: String) = session.submit(url)
-    fun present(page: String, title: String, videos: List<String>, images: List<ImageItem>) = session.present(page, title, videos, images)
+    fun present(page: String, title: String, videos: List<SniffedMedia>, images: List<ImageItem>) = session.present(page, title, videos, images)
 }
 
 object MediaSniffer {
     /** Yayın parçaları (.ts, .m4s) tek başına anlamsızdır; yalnızca tam dosya ve yayın listeleri alınır. */
-    fun isMedia(url: String): Boolean = Urls.isValid(url) && FileTypes.extOf(url) in setOf("m3u8", "mpd", "mp4", "webm", "mkv", "mov", "m4v", "mp3", "m4a", "flac", "wav", "aac")
+    fun isMedia(url: String): Boolean = Urls.isValid(url) && (".m3u8" in url || FileTypes.extOf(url) in setOf("m3u8", "mpd", "mp4", "webm", "mkv", "mov", "m4v", "mp3", "m4a", "flac", "wav", "aac"))
+    fun headers(sent: Map<String, String>?): Map<String, String> = sent.orEmpty().filterKeys { it.equals("Referer", true) || it.equals("User-Agent", true) }
+    /** Sayfanın o anki hâlinde (betikler çalıştıktan sonra) yazılı olan video adresleri. */
+    fun inPage(html: String, page: String): List<String> = HtmlParser.parse(html, page).let { h -> h.videos.map { it.url } + h.manifests } +
+        (if (Urls.hostIs(page, "instagram.com")) InstagramEmbed.parse(html) else null)?.items.orEmpty().mapNotNull { it.video }
     /** Bazı oynatıcılar dosyayı adreste aralık vererek parça parça ister; aralık atılınca tam dosya kalır. */
     fun whole(url: String): String = if ("bytestart=" !in url) url else url.replace(Regex("[?&](bytestart|byteend)=\\d*"), "").let { if ('?' in it) it else it.replaceFirst('&', '?') }
     fun address(input: String): String? = input.trim().takeIf { it.isNotEmpty() }?.let { Urls.normalize(it) ?: "https://duckduckgo.com/?q=" + URLEncoder.encode(it, "UTF-8") }
@@ -102,7 +112,7 @@ fun BrowserScreen(startUrl: String?, onClose: () -> Unit, onAnalyzing: () -> Uni
     var progress by remember { mutableIntStateOf(100) }
     var canBack by remember { mutableStateOf(false) }
     var canForward by remember { mutableStateOf(false) }
-    val found: SnapshotStateMap<String, Unit> = remember { mutableStateMapOf() }
+    val found: SnapshotStateMap<String, Map<String, String>> = remember { mutableStateMapOf() }
     var images by remember { mutableStateOf<List<ImageItem>>(emptyList()) }
     var sheet by remember { mutableStateOf(false) }
     var web by remember { mutableStateOf<WebView?>(null) }
@@ -125,8 +135,11 @@ fun BrowserScreen(startUrl: String?, onClose: () -> Unit, onAnalyzing: () -> Uni
             IconBtn(NovaIcons.Refresh, "Yenile", { web?.reload() })
         }
         if (progress < 100) NovaProgress(progress / 100f, Modifier.height(3.dp))
-        AndroidView(modifier = Modifier.weight(1f).fillMaxWidth(), factory = { context ->
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+        AndroidView(modifier = Modifier.fillMaxSize(), factory = { context ->
             WebView(context).apply {
+                // Verilmezse yüksekliği ekrana göre hesaplayan sayfalar boş görünür.
+                layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
                 settings.apply {
                     javaScriptEnabled = true; domStorageEnabled = true; loadWithOverviewMode = true; useWideViewPort = true; builtInZoomControls = true; displayZoomControls = false
                     allowFileAccess = false; allowContentAccess = false; mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW; safeBrowsingEnabled = true
@@ -145,7 +158,7 @@ fun BrowserScreen(startUrl: String?, onClose: () -> Unit, onAnalyzing: () -> Uni
                     // Arka plan iş parçacığında çağrılır; yalnızca adrese bakar, isteği değiştirmez.
                     override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
                         val url = request.url.toString()
-                        if (MediaSniffer.isMedia(url)) view.post { found[MediaSniffer.whole(url)] = Unit }
+                        if (MediaSniffer.isMedia(url)) { val h = MediaSniffer.headers(request.requestHeaders); view.post { found[MediaSniffer.whole(url)] = h } }
                         return null
                     }
                 }
@@ -154,6 +167,10 @@ fun BrowserScreen(startUrl: String?, onClose: () -> Unit, onAnalyzing: () -> Uni
                 startUrl?.takeIf { it.isNotBlank() }?.let { loadUrl(it) }
             }
         })
+        if (page.isEmpty()) Box(Modifier.fillMaxSize().background(nova.bg).padding(32.dp), Alignment.Center) {
+            Text(if (startUrl.isNullOrBlank()) "Yukarıya bir adres yaz. Videoyu sayfada başlatınca NOVA onu burada bulur." else "Sayfa açılıyor", style = MaterialTheme.typography.bodyMedium, color = nova.muted)
+        }
+        }
         Row(Modifier.fillMaxWidth().background(nova.surface).padding(horizontal = 6.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             IconBtn(NovaIcons.Back, "Önceki sayfa", { web?.goBack() }, enabled = canBack)
             IconBtn(NovaIcons.Forward, "Sonraki sayfa", { web?.goForward() }, enabled = canForward)
@@ -162,9 +179,8 @@ fun BrowserScreen(startUrl: String?, onClose: () -> Unit, onAnalyzing: () -> Uni
                 val w = web ?: return@PrimaryButton
                 w.evaluateJavascript("document.documentElement.outerHTML") { raw ->
                     val html = runCatching { JSONTokener(raw).nextValue() as? String }.getOrNull()
-                    if (html != null && Urls.isValid(page)) HtmlParser.parse(html, page).let { h ->
-                        val post = if (Urls.hostIs(page, "instagram.com")) InstagramEmbed.parse(html) else null
-                        (h.videos.map { it.url } + h.manifests + post?.items.orEmpty().mapNotNull { it.video }).forEach { found[MediaSniffer.whole(it)] = Unit }; images = h.images
+                    if (html != null && Urls.isValid(page)) {
+                        MediaSniffer.inPage(html, page).forEach { u -> found.putIfAbsent(MediaSniffer.whole(u), emptyMap()) }; images = HtmlParser.parse(html, page).images
                     }
                     sheet = true
                 }
@@ -172,7 +188,7 @@ fun BrowserScreen(startUrl: String?, onClose: () -> Unit, onAnalyzing: () -> Uni
         }
     }
     if (sheet) ModalBottomSheet({ sheet = false }, containerColor = nova.surface) {
-        FoundSheet(found.keys.sorted(), images, { v, i -> sheet = false; vm.present(page, title, v, i); onAnalyzing() }, { sheet = false; vm.analyze(page); onAnalyzing() })
+        FoundSheet(found.keys.sortedBy { FileTypes.extOf(it) !in FileTypes.manifest }, images, { v, i -> sheet = false; vm.present(page, title, v.map { SniffedMedia(it, found[it].orEmpty()) }, i); onAnalyzing() }, { sheet = false; vm.analyze(page); onAnalyzing() })
     }
 }
 
@@ -180,6 +196,7 @@ fun BrowserScreen(startUrl: String?, onClose: () -> Unit, onAnalyzing: () -> Uni
 fun FoundSheet(videos: List<String>, images: List<ImageItem>, onPick: (List<String>, List<ImageItem>) -> Unit, onAnalyzePage: () -> Unit) {
     LazyColumn(contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item { SectionTitle("Bu sayfada bulunanlar") }
+        if (videos.size > 1) item { PrimaryButton("Hepsini kaliteleriyle göster", { onPick(videos, emptyList()) }, Modifier.fillMaxWidth(), NovaIcons.Video) }
         if (videos.isEmpty() && images.isEmpty()) item { Text("Henüz medya görünmüyor. Videoyu sayfada başlatıp yeniden dene ya da sayfayı analiz ettir.", style = MaterialTheme.typography.bodyMedium, color = nova.muted) }
         items(videos) { u ->
             Panel(onClick = { onPick(listOf(u), emptyList()) }) {

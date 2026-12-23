@@ -72,7 +72,7 @@ fun VideoScreen(
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     UrlField(url, { url = it }, { Clipboard.link(context)?.let { url = it } }, { if (url.isNotBlank()) onAnalyze(url) }, hint = "Video veya film sayfası bağlantısı")
-                    PrimaryButton(if (loading) "Kaynaklar aranıyor" else "Videoyu bul", { onAnalyze(url) }, Modifier.fillMaxWidth(), NovaIcons.Search, url.isNotBlank(), loading)
+                    PrimaryButton(if ((state as? AnalysisState.Loading)?.opening == true) "Sayfa arkada açılıyor" else if (loading) "Kaynaklar aranıyor" else "Videoyu bul", { onAnalyze(url) }, Modifier.fillMaxWidth(), NovaIcons.Search, url.isNotBlank(), loading)
                 }
             }
             if (state is AnalysisState.Failed) item { FailurePanel(state.error, state.loginUrl, onLogin, state.openUrl) }

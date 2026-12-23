@@ -31,6 +31,29 @@ class AppTest {
         }
     }
 
+    private fun waitText(t: String) = rule.waitUntil(20_000) { rule.onAllNodesWithText(t).fetchSemanticsNodes().isNotEmpty() }
+    private fun tab(t: String) = rule.onNode(hasText(t) and SemanticsMatcher.expectValue(androidx.compose.ui.semantics.SemanticsProperties.Role, androidx.compose.ui.semantics.Role.Tab)).performClick()
+    private fun web(v: android.view.View): android.webkit.WebView? = v as? android.webkit.WebView ?: (v as? android.view.ViewGroup)?.let { g -> (0 until g.childCount).firstNotNullOfOrNull { web(g.getChildAt(it)) } }
+
+    @Test fun `diger sekmeden ana sayfaya donulur`() {
+        ActivityScenario.launch(MainActivity::class.java).use { waitText("Ne indirmek istiyorsun?"); tab("Video"); waitText("Videoyu bul"); tab("Ana Sayfa"); waitText("Ne indirmek istiyorsun?") }
+    }
+
+    @Test fun `tarayicidan analiz edince tarayici kapanir`() {
+        val server = MockWebServer().apply { repeat(8) { enqueue(MockResponse().setResponseCode(404)) }; start() }
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            waitText("Ne indirmek istiyorsun?"); rule.onNodeWithText("Tarayıcı").performClick(); waitText("Medyayı bul"); rule.waitForIdle()
+            scenario.onActivity {
+                val w = web(it.window.decorView)!!
+                println("BOYUT ${w.width}x${w.height} ${w.layoutParams.width}x${w.layoutParams.height}")
+                org.robolectric.Shadows.shadowOf(w).downloadListener.onDownloadStart(server.url("/x.zip").toString(), "", "", "", 1)
+            }
+            waitText("Ne indirmek istiyorsun?"); rule.waitForIdle()
+            rule.onAllNodesWithText("Medyayı bul").assertCountEquals(0)
+        }
+        server.shutdown()
+    }
+
     @Test fun `paylasilan baglanti dogru bolumde acilir`() {
         val server = MockWebServer().apply { repeat(6) { enqueue(MockResponse().setHeader("Content-Type", "video/mp4").setBody("x".repeat(2000))) }; start() }
         val intent = Intent(ApplicationProvider.getApplicationContext(), MainActivity::class.java).setAction(Intent.ACTION_SEND).putExtra(Intent.EXTRA_TEXT, "Bak: ${server.url("/tatil.mp4")}")
