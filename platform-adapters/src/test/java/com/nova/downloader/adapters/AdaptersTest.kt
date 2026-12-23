@@ -88,6 +88,42 @@ class AdaptersTest {
         assertEquals(listOf(1, 2), m.videos.map { it.playlistItem }); assertEquals("1080p", m.videos[0].qualities[0].label); assertTrue("height=1920" in m.videos[0].qualities[0].selector!!)
     }
 
+    private fun embed(media: String) = "<script>s.handle({\"require\":[[\"X\",\"init\",[],[{\"contextJSON\":" + org.json.JSONObject.quote("""{"gql_data":{"shortcode_media":$media}}""") + "}]]]})</script>"
+    private fun fallback(block: () -> MediaAnalysis?) = object : PlatformAdapter {
+        override val id = "y"; override val displayName = "y"; override val section = Section.VIDEO
+        override fun matches(url: String) = true
+        override suspend fun analyze(url: String) = block()
+    }
+
+    @Test fun `instagram herkese acik video girissiz`() = runBlocking {
+        pages["/p/Ab-1/embed/captioned/"] = embed("""{"is_video":true,"video_url":"https://c/v.mp4?a=1&b=2","display_url":"https://c/k.jpg","dimensions":{"width":1080,"height":1920},"owner":{"username":"biri"},"edge_media_to_caption":{"edges":[{"node":{"text":"Güzel gün\nikinci"}}]}}""")
+        val a = InstagramAdapter(f, Section.VIDEO, fallback { fail("yt-dlp gerekmemeli"); null }, base)
+        for (u in listOf("https://www.instagram.com/reel/Ab-1/?igsh=x", "https://www.instagram.com/biri/reel/Ab-1/", "https://www.instagram.com/p/Ab-1/")) {
+            val m = a.analyze(u)!!
+            assertEquals(MediaKind.VIDEO, m.kind); assertEquals("Güzel gün", m.title); assertEquals("biri", m.author)
+            assertEquals("https://c/v.mp4?a=1&b=2", m.videos.single().qualities[0].directUrl); assertEquals(1080, m.videos[0].qualities[0].height); assertTrue(m.images.isEmpty())
+        }
+        assertEquals("https://www.instagram.com/p/Ab-1/embed/captioned/", a.browserUrl("https://www.instagram.com/reel/Ab-1/"))
+    }
+
+    @Test fun `instagram karisik gonderi ve tek fotograf`() = runBlocking {
+        pages["/p/C/embed/captioned/"] = embed("""{"edge_sidecar_to_children":{"edges":[{"node":{"is_video":false,"display_url":"https://c/1.jpg","display_resources":[{"src":"https://c/1b.jpg","config_width":1080},{"src":"https://c/1s.jpg","config_width":640}]}},{"node":{"is_video":true,"video_url":"https://c/2.mp4"}}]}}""")
+        pages["/p/F/embed/captioned/"] = """<div data-media-type="GraphImage"><img class="EmbeddedMediaImage" src="https://c/s.jpg" srcset="https://c/s.jpg 640w, https://c/b.jpg 1080w"></div><span class="UsernameText">biri</span>"""
+        val m = InstagramAdapter(f, Section.VIDEO, null, base).analyze("https://www.instagram.com/p/C/")!!
+        assertEquals(listOf("https://c/1b.jpg"), m.images.map { it.url }); assertEquals(1, m.videos.size); assertEquals(MediaKind.VIDEO, m.kind)
+        assertEquals(MediaKind.IMAGE, InstagramAdapter(f, Section.IMAGE, null, base).analyze("https://www.instagram.com/p/C/")!!.kind)
+        assertEquals("https://c/b.jpg", InstagramAdapter(f, Section.VIDEO, null, base).analyze("https://www.instagram.com/p/F/")!!.images.single().url)
+    }
+
+    @Test fun `instagram vermezse kapak gorseli video sayilmaz`() = runBlocking {
+        pages["/p/K/embed/captioned/"] = """<div data-media-type="GraphVideo"><img class="EmbeddedMediaImage" src="https://c/kapak.jpg"></div>"""
+        val a = InstagramAdapter(f, Section.VIDEO, fallback { throw NovaException(ErrorKind.LOGIN_REQUIRED) }, base)
+        for (u in listOf("https://www.instagram.com/p/K/", "https://www.instagram.com/reel/yok/"))
+            try { a.analyze(u); fail() } catch (e: NovaException) { assertEquals(ErrorKind.BLOCKED, e.kind) }
+        val ok = MediaAnalysis("u", MediaKind.VIDEO, "t", "Instagram")
+        assertSame(ok, InstagramAdapter(f, Section.VIDEO, fallback { ok }, base).analyze("https://www.instagram.com/reel/yok/"))
+    }
+
     @Test fun `drm ve bos yanit`() {
         for ((json, kind) in listOf("""{"title":"a","formats":[{"has_drm":true,"vcodec":"avc1","height":1}]}""" to ErrorKind.DRM, """{"title":"a","formats":[]}""" to ErrorKind.UNSUPPORTED, "" to ErrorKind.UNSUPPORTED))
             try { YtInfo.parse(json, "https://a.com", null); fail() } catch (e: NovaException) { assertEquals(kind, e.kind) }

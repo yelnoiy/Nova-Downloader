@@ -38,9 +38,14 @@ class QueueTest {
     private val out by lazy { tmp.newFolder("cikti") }
     private var ytArgs: List<Pair<String, String?>> = emptyList()
 
+    private var ytRuns = 0
+    private var ytFail = false
+    private val infos by lazy { InfoCache(tmp.newFolder("bilgi")) { clock } }
+    private var clock = System.currentTimeMillis()
     private val fakeYt = object : YtDlp {
         override suspend fun run(url: String, args: List<Pair<String, String?>>, onLine: ((String) -> Unit)?): String {
-            ytArgs = args
+            ytArgs = args; ytRuns++
+            if (ytFail && args.any { it.first == "--load-info-json" }) throw NovaException(ErrorKind.EXPIRED)
             val dir = File(args.first { it.first == "-o" }.second!!).parentFile!!
             onLine?.invoke("NOVA|137|50|100"); onLine?.invoke("NOVA|140|10|20")
             dir.resolve("media.mp4").writeText("video"); dir.resolve("media.tr.srt").writeText("alt")
@@ -60,7 +65,7 @@ class QueueTest {
     private val sessions = object : SessionStore { override fun cookieHeader(url: String): String? = null; override fun clear() {} }
     private val manager by lazy {
         val http = HttpDownloader(OkHttpClient(), limiter)
-        DownloadManager(dao, http, YtDlpTask(fakeYt, CookieFile(context, sessions)), BundleTask(http), publisher,
+        DownloadManager(dao, http, YtDlpTask(fakeYt, CookieFile(context, sessions), infos), BundleTask(http), publisher,
             object : SettingsRepository { override val settings = prefs; override suspend fun update(transform: (NovaSettings) -> NovaSettings) { prefs.value = transform(prefs.value) } },
             limiter, WorkDirs(tmp.root), object : QueueLauncher { override fun launch() { launches.incrementAndGet() } },
             object : Connectivity { override fun online() = online },
@@ -160,6 +165,17 @@ class QueueTest {
         assertEquals("Film.mp4", dao.get(1)!!.fileName)
         assertEquals("Film.tr.srt", dao.group("sub:1").single().fileName)
         assertTrue(("--merge-output-format" to "mkv") in ytArgs && ("--sub-langs" to "tr") in ytArgs)
+    }
+
+    @Test fun `analizdeki bilgi yeniden kullanilir ve bozuksa site bastan okunur`() = runBlocking {
+        infos.save("https://a.com/v", null, "{}")
+        assertNull(infos.find("https://a.com/v", 2))
+        val task = YtDlpTask(fakeYt, CookieFile(context, sessions), infos)
+        suspend fun go() = task.download("https://a.com/v", emptyMap(), YtOptions(), tmp.newFolder(), 1, 1, 0) { _, _, _ -> }
+        go(); assertEquals(1, ytRuns); assertTrue(ytArgs.any { it.first == "--load-info-json" })
+        ytFail = true; go(); assertEquals(3, ytRuns); assertTrue(ytArgs.none { it.first == "--load-info-json" })
+        assertNull(infos.find("https://a.com/v", null))
+        infos.save("https://a.com/v", null, "{}"); clock += 3 * 3_600_000L; assertNull(infos.find("https://a.com/v", null))
     }
 
     @Test fun `yt-dlp ilerlemesi birikir`() {

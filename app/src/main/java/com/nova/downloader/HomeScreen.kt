@@ -120,7 +120,7 @@ fun HomeScreen(
                 }
             }
         }
-        if (state is AnalysisState.Failed) item { FailurePanel(state.error, state.loginUrl, onBrowse) }
+        if (state is AnalysisState.Failed) item { FailurePanel(state.error, state.loginUrl, onBrowse, state.openUrl) }
         (state as? AnalysisState.Ready)?.media?.let { m -> m.file?.let { f -> item {
             Panel {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {

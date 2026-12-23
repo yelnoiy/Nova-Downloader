@@ -118,20 +118,6 @@ class PinterestAdapter(private val fetcher: PageFetcher) : ImageAdapter("pintere
     }
 }
 
-class InstagramImageAdapter(private val fetcher: PageFetcher, private val base: String = "https://www.instagram.com") : ImageAdapter("instagram", "Instagram", "instagram.com") {
-    override val needsLogin = true
-    override val loginUrl = "https://www.instagram.com/accounts/login/"
-    override suspend fun analyze(url: String): MediaAnalysis? {
-        val code = Regex("/p/([\\w-]+)").find(url)?.groupValues?.get(1) ?: return null
-        val html = fetcher.text("$base/p/$code/embed/captioned/")
-        val doc = Jsoup.parse(html, base)
-        val image = doc.selectFirst("img.EmbeddedMediaImage") ?: throw NovaException(ErrorKind.LOGIN_REQUIRED)
-        val src = HtmlParser.parse(image.outerHtml(), base).images.firstOrNull() ?: return null
-        val author = doc.selectFirst(".UsernameText")?.text()
-        return result(url, "Instagram $code", author, listOf(src.copy(headers = emptyMap())))
-    }
-}
-
 /** Tekli Imgur görselleri. Albümler API anahtarı istediği için yalnızca sayfada görünenler genel yöntemle alınır. */
 class ImgurAdapter(private val fetcher: PageFetcher) : ImageAdapter("imgur", "Imgur (tekli görsel)", "imgur.com") {
     override fun matches(url: String) = Urls.host(url) in setOf("imgur.com", "m.imgur.com") && Regex("imgur\\.com/(\\w{5,8})/?$").containsMatchIn(url.substringBefore('?'))

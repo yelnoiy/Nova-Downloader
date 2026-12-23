@@ -11,8 +11,8 @@ android {
 
     defaultConfig {
         applicationId = "com.nova.downloader"
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 2
+        versionName = "1.0.1"
         buildConfigField("String", "UPDATE_URL", "\"${providers.gradleProperty("novaUpdateUrl").getOrElse("")}\"")
     }
     splits {

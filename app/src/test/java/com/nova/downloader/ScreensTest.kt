@@ -59,6 +59,12 @@ class ScreensTest {
         rule.onNodeWithText("Analiz et").performClick(); assertEquals("https://a.com/v", got)
     }
     @Test fun `ana ekran acik tema`() = show("ana-acik", ThemeMode.LIGHT) { Home(AnalysisState.Failed("https://a", NovaException(ErrorKind.LOGIN_REQUIRED), "https://l")) }
+    @Test @Config(qualifiers = "w320dp-h568dp-hdpi") fun `engellenen gonderi tarayicida acilir`() {
+        var opened: String? = null
+        show("engel-kucuk") { com.nova.downloader.ui.FailurePanel(NovaException(ErrorKind.BLOCKED), "https://giris", { opened = it }, "https://gonderi") }
+        rule.onNodeWithText("Gönderiyi aç").performClick(); assertEquals("https://gonderi", opened)
+        rule.onNodeWithText("Giriş yap").performClick(); assertEquals("https://giris", opened)
+    }
     @Test @Config(qualifiers = "w320dp-h568dp-hdpi") fun `ana ekran kucuk`() = show("ana-kucuk") { Home() }
     @Test fun `video sonucu`() {
         var c: com.nova.downloader.engine.VideoChoice? = null

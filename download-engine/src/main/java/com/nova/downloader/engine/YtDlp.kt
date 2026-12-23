@@ -18,13 +18,18 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.security.MessageDigest
 import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -34,6 +39,10 @@ interface YtDlp {
     /** Standart çıktıyı döndürür. Coroutine iptal edilirse süreç sonlandırılır. */
     suspend fun run(url: String, args: List<Pair<String, String?>>, onLine: ((String) -> Unit)? = null): String
     suspend fun version(): String?
+    /** İlk kullanımı bekletmemek için altyapıyı önceden açar. */
+    suspend fun prepare() {}
+    /** Birkaç gündür güncellenmediyse true. */
+    fun stale(): Boolean = false
     /** true: yeni sürüm kuruldu. */
     suspend fun update(): Boolean
 }
@@ -42,6 +51,12 @@ interface YtDlp {
 class AndroidYtDlp @Inject constructor(@ApplicationContext private val context: Context) : YtDlp {
     private val init = Mutex()
     private var ready = false
+    private val running = MutableStateFlow(0)
+    private val updating = MutableStateFlow(false)
+    private val prefs by lazy { context.getSharedPreferences("ytdlp", Context.MODE_PRIVATE) }
+
+    override suspend fun prepare() = ensureReady()
+    override fun stale() = System.currentTimeMillis() - prefs.getLong("guncellendi", 0) > 2 * 86_400_000L
 
     private suspend fun ensureReady() = init.withLock {
         if (ready) return@withLock
@@ -59,9 +74,14 @@ class AndroidYtDlp @Inject constructor(@ApplicationContext private val context: 
     override suspend fun run(url: String, args: List<Pair<String, String?>>, onLine: ((String) -> Unit)?): String {
         if (!Urls.isValid(url)) throw NovaException(ErrorKind.INVALID_URL)
         ensureReady()
+        // Dosyası değiştirilirken başlatmamak için kısa süre beklenir; takılı kalan güncelleme indirmeyi durdurmaz.
+        withTimeoutOrNull(15_000) { updating.first { !it } }
         val request = YoutubeDLRequest(url)
+        // Verilmezse kütüphane --no-cache-dir ekler ve YouTube'un oynatıcı kodu her seferinde baştan indirilip çözülür.
+        request.addOption("--cache-dir", File(context.cacheDir, "yt-dlp").path)
         args.forEach { (k, v) -> if (v == null) request.addOption(k) else request.addOption(k, v) }
         val id = UUID.randomUUID().toString()
+        running.update { it + 1 }
         try {
             return runInterruptible(Dispatchers.IO) {
                 YoutubeDL.execute(request, id, false, onLine?.let { f -> { _: Float, _: Long, line: String -> f(line) } }).out
@@ -73,6 +93,7 @@ class AndroidYtDlp @Inject constructor(@ApplicationContext private val context: 
             currentCoroutineContext().ensureActive()
             throw NovaException(ErrorKind.UNKNOWN, "İşlem durduruldu", cause = e)
         } finally {
+            running.update { it - 1 }
             YoutubeDL.destroyProcessById(id)
         }
     }
@@ -82,8 +103,12 @@ class AndroidYtDlp @Inject constructor(@ApplicationContext private val context: 
     override suspend fun update(): Boolean {
         ensureReady()
         return withContext(Dispatchers.IO) {
-            try { YoutubeDL.updateYoutubeDL(context) == YoutubeDL.UpdateStatus.DONE }
-            catch (e: YoutubeDLException) { throw NovaException(ErrorKind.NETWORK, "Medya altyapısı güncellenemedi.", cause = e) }
+            running.first { it == 0 }
+            updating.value = true
+            try {
+                (YoutubeDL.updateYoutubeDL(context) == YoutubeDL.UpdateStatus.DONE).also { prefs.edit().putLong("guncellendi", System.currentTimeMillis()).apply() }
+            } catch (e: YoutubeDLException) { throw NovaException(ErrorKind.NETWORK, "Medya altyapısı güncellenemedi.", cause = e) }
+            finally { updating.value = false }
         }
     }
 }
@@ -154,17 +179,26 @@ class YtProgress(private val sizeHint: Long) {
 }
 
 @Singleton
-class YtDlpTask @Inject constructor(private val yt: YtDlp, private val cookies: CookieFile) {
+class YtDlpTask @Inject constructor(private val yt: YtDlp, private val cookies: CookieFile, private val infos: InfoCache) {
     suspend fun download(
         url: String, headers: Map<String, String>, opt: YtOptions, dir: File,
         connections: Int, retries: Int, speedLimit: Long, onProgress: (Long, Long, Boolean) -> Unit
     ): List<File> {
         dir.mkdirs()
-        val progress = YtProgress(opt.sizeHint)
-        cookies.use(url) { cookieFile ->
-            yt.run(url, args(headers, opt, dir, connections, retries, speedLimit, cookieFile)) { line ->
-                if (progress.accept(line)) onProgress(progress.done, progress.total, progress.processing)
+        suspend fun attempt(info: File?) {
+            val progress = YtProgress(opt.sizeHint)
+            cookies.use(url) { cookieFile ->
+                yt.run(url, args(headers, opt, dir, connections, retries, speedLimit, cookieFile, info)) { line ->
+                    if (progress.accept(line)) onProgress(progress.done, progress.total, progress.processing)
+                }
             }
+        }
+        val info = infos.find(url, opt.playlistItem)
+        try { attempt(info) } catch (e: NovaException) {
+            // Analizden kalan adreslerin süresi dolmuş olabilir; bu kez site baştan okunur.
+            if (info == null || e.kind in setOf(ErrorKind.STORAGE_FULL, ErrorKind.DRM)) throw e
+            info.delete()
+            attempt(null)
         }
         val files = dir.listFiles().orEmpty().filter { it.isFile && it.length() > 0 && FileTypes.extOf(it.name).let { e -> e !in setOf("part", "ytdl", "temp", "") } }
         val media = files.filter { FileTypes.extOf(it.name) in FileTypes.video + FileTypes.audio }.maxByOrNull { it.length() }
@@ -174,7 +208,7 @@ class YtDlpTask @Inject constructor(private val yt: YtDlp, private val cookies: 
 
     companion object {
         fun args(
-            headers: Map<String, String>, opt: YtOptions, dir: File, connections: Int, retries: Int, speedLimit: Long, cookieFile: File?
+            headers: Map<String, String>, opt: YtOptions, dir: File, connections: Int, retries: Int, speedLimit: Long, cookieFile: File?, info: File? = null
         ): List<Pair<String, String?>> = buildList {
             add("--newline" to null); add("--progress" to null); add("--no-mtime" to null); add("--continue" to null)
             add("--progress-template" to YtProgress.TEMPLATE)
@@ -185,6 +219,7 @@ class YtDlpTask @Inject constructor(private val yt: YtDlp, private val cookies: 
             if (speedLimit > 0) add("--limit-rate" to speedLimit.toString())
             headers.forEach { (k, v) -> add("--add-headers" to "$k:$v") }
             cookieFile?.let { add("--cookies" to it.path) }
+            info?.let { add("--load-info-json" to it.path) }
             if (opt.audio != null) {
                 add("-f" to "ba/b"); add("-x" to null); add("--audio-format" to opt.audio.ext); add("--audio-quality" to "0")
             } else {
@@ -198,6 +233,28 @@ class YtDlpTask @Inject constructor(private val yt: YtDlp, private val cookies: 
             }
         }
     }
+}
+
+/**
+ * Analizde okunan video bilgisini kısa süre saklar; indirme siteyi ikinci kez okumadan hemen başlar.
+ * Oturum açıkken okunan bilgi hesaba ait veri içerebileceği için buraya konmaz.
+ */
+@Singleton
+class InfoCache(private val dir: File, private val now: () -> Long) {
+    @Inject constructor(@ApplicationContext context: Context) : this(File(context.cacheDir, "bilgi"), System::currentTimeMillis)
+
+    private fun file(url: String, item: Int?) = File(dir, MessageDigest.getInstance("SHA-256").digest("$url#${item ?: 0}".toByteArray()).joinToString("") { "%02x".format(it) } + ".json")
+
+    fun save(url: String, item: Int?, json: String) {
+        runCatching {
+            dir.mkdirs()
+            dir.listFiles().orEmpty().filter { now() - it.lastModified() > MAX_AGE }.forEach { it.delete() }
+            file(url, item).run { writeText(json); setLastModified(now()) }
+        }
+    }
+    fun find(url: String, item: Int?): File? = file(url, item).takeIf { it.isFile && now() - it.lastModified() <= MAX_AGE }
+
+    private companion object { const val MAX_AGE = 2 * 3_600_000L }
 }
 
 /** Tarayıcıdaki oturumu yalnızca tek komut boyunca, uygulamaya özel geçici dosyada yt-dlp'ye verir. */

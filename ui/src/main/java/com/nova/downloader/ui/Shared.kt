@@ -19,10 +19,17 @@ import com.nova.downloader.core.Errors
 import com.nova.downloader.core.NovaException
 import com.nova.downloader.core.PlatformAdapter
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun FailurePanel(error: NovaException, loginUrl: String?, onLogin: (String) -> Unit) {
-    val login = loginUrl?.takeIf { error.kind in setOf(ErrorKind.LOGIN_REQUIRED, ErrorKind.FORBIDDEN) }
-    Notice(Errors.userMessage(error), action = login?.let { { GhostButton("Tarayıcıda giriş yap", { onLogin(it) }, icon = NovaIcons.Globe) } })
+fun FailurePanel(error: NovaException, loginUrl: String?, onOpen: (String) -> Unit, pageUrl: String? = null) {
+    val login = loginUrl?.takeIf { error.kind in setOf(ErrorKind.LOGIN_REQUIRED, ErrorKind.FORBIDDEN, ErrorKind.BLOCKED) }
+    val page = pageUrl?.takeIf { error.kind == ErrorKind.BLOCKED }
+    Notice(Errors.userMessage(error), action = if (login == null && page == null) null else { {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            page?.let { GhostButton("Gönderiyi aç", { onOpen(it) }, icon = NovaIcons.Globe) }
+            login?.let { GhostButton(if (page == null) "Tarayıcıda giriş yap" else "Giriş yap", { onOpen(it) }, icon = NovaIcons.Globe.takeIf { page == null }) }
+        }
+    } })
 }
 
 @OptIn(ExperimentalLayoutApi::class)

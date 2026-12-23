@@ -75,7 +75,7 @@ fun VideoScreen(
                     PrimaryButton(if (loading) "Kaynaklar aranıyor" else "Videoyu bul", { onAnalyze(url) }, Modifier.fillMaxWidth(), NovaIcons.Search, url.isNotBlank(), loading)
                 }
             }
-            if (state is AnalysisState.Failed) item { FailurePanel(state.error, state.loginUrl, onLogin) }
+            if (state is AnalysisState.Failed) item { FailurePanel(state.error, state.loginUrl, onLogin, state.openUrl) }
             item { PlatformList("Video siteleri", platforms) }
         }
     }

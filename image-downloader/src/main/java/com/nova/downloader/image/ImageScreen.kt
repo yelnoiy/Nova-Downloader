@@ -116,7 +116,7 @@ fun ImageScreen(
                 PrimaryButton(if (loading) "Görseller aranıyor" else "Görselleri bul", { onAnalyze(url) }, Modifier.fillMaxWidth(), NovaIcons.Search, url.isNotBlank(), loading)
             }
         }
-        if (state is AnalysisState.Failed) item { FailurePanel(state.error, state.loginUrl, onLogin) }
+        if (state is AnalysisState.Failed) item { FailurePanel(state.error, state.loginUrl, onLogin, state.openUrl) }
         item {
             Panel {
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {

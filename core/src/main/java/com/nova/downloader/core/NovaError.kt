@@ -12,6 +12,7 @@ enum class ErrorKind(val message: String, val retryable: Boolean = false) {
     INVALID_URL("Bağlantı geçerli görünmüyor. http veya https ile başlayan tam adresi yapıştır."),
     FORBIDDEN("Sunucu erişimi reddetti (403). İçerik oturum istiyor olabilir; dahili tarayıcıdan giriş yapıp yeniden dene."),
     LOGIN_REQUIRED("Bu içerik için giriş gerekiyor. Dahili tarayıcıdan kendi hesabınla giriş yapıp yeniden dene."),
+    BLOCKED("Site bu gönderiyi uygulamaya vermedi. Herkese açıksa giriş yapmadan tarayıcıda aç, videoyu oynat ve \"Medyayı bul\" düğmesine bas."),
     NOT_FOUND("İçerik bulunamadı (404). Silinmiş veya taşınmış olabilir."),
     EXPIRED("Bağlantının süresi dolmuş. Sayfayı yeniden analiz edip tekrar indir."),
     RATE_LIMITED("Site çok fazla istek aldığını söylüyor (429). Biraz bekleyip yeniden dene.", true),

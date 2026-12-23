@@ -55,6 +55,8 @@ class UniversalAnalyzer @Inject constructor(private val fetcher: PageFetcher, ad
         val generic = attempt { generic(url, prefer) }
         // Sayfada yalnızca görsel bulunduysa ve kullanıcı görsel istemediyse gömülü video olabilir.
         if (generic != null && (generic.videos.isNotEmpty() || generic.file != null || prefer == Section.IMAGE || generic.kind == MediaKind.IMAGE)) return generic
+        // Site gönderiyi vermediyse sayfadaki kapak görseli sonuç gibi gösterilmez.
+        failure?.takeIf { it.kind == ErrorKind.BLOCKED }?.let { throw it }
         for (a in all.filter { it.priority < 0 && it.matches(url) && special.none { s -> s.section == Section.VIDEO } })
             attempt { a.analyze(url) }?.let { return it.copy(images = generic?.images.orEmpty()) }
         return generic ?: throw failure ?: NovaException(ErrorKind.UNSUPPORTED)
@@ -153,7 +155,7 @@ sealed interface AnalysisState {
     data object Idle : AnalysisState
     data class Loading(val url: String) : AnalysisState
     data class Ready(val media: MediaAnalysis) : AnalysisState
-    data class Failed(val url: String, val error: NovaException, val loginUrl: String?) : AnalysisState
+    data class Failed(val url: String, val error: NovaException, val loginUrl: String?, val openUrl: String = url) : AnalysisState
 }
 
 /** Ana ekran, video ve görsel bölümlerinin paylaştığı analiz oturumu. */
@@ -184,7 +186,7 @@ class AnalysisSession @Inject constructor(private val analyzer: UniversalAnalyze
             } catch (e: CancellationException) { throw e } catch (e: Exception) {
                 val url = Urls.normalize(input) ?: input
                 val login = analyzer.platforms.firstOrNull { it.matches(url) && it.loginUrl != null }?.loginUrl
-                origin.value = AnalysisState.Failed(url, Errors.from(e), login)
+                origin.value = AnalysisState.Failed(url, Errors.from(e), login, analyzer.platforms.firstOrNull { it.matches(url) }?.browserUrl(url) ?: url)
             }
         }
     }

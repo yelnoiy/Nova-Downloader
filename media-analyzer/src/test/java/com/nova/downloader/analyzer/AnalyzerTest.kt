@@ -71,6 +71,16 @@ class AnalyzerTest {
         html("/bos", "<title>x</title>merhaba"); fails(ErrorKind.UNSUPPORTED) { analyzer.analyze(url("/bos")) }
     }
 
+    @Test fun `site gonderiyi vermezse kapak gorseli sonuc sayilmaz`() {
+        html("/reel", "<meta property='og:image' content='/kapak.jpg'><title>x</title>")
+        val blocked = object : PlatformAdapter {
+            override val id = "b"; override val displayName = "b"; override val section = Section.VIDEO; override val priority = 50
+            override fun matches(url: String) = true
+            override suspend fun analyze(url: String): MediaAnalysis? = throw NovaException(ErrorKind.BLOCKED)
+        }
+        fails(ErrorKind.BLOCKED) { UniversalAnalyzer(PageFetcher(OkHttpClient()), setOf(blocked)).analyze(url("/reel")) }
+    }
+
     @Test fun `dash kaliteleri`() {
         val m = Manifests.dash("<MPD mediaPresentationDuration='PT1M40S'><Period><AdaptationSet mimeType='video/mp4' frameRate='30000/1001'><Representation bandwidth='8000000' width='2560' height='1440' codecs='av01.0'/><Representation bandwidth='800000' width='640' height='360' codecs='avc1'/></AdaptationSet><AdaptationSet><Representation bandwidth='128000'/></AdaptationSet></Period></MPD>")
         assertEquals(listOf("1440p", "360p"), m.qualities.map { it.label }); assertEquals(100_000_000L, m.qualities[0].sizeBytes); assertEquals(30, m.qualities[0].fps); assertEquals("AV1", m.qualities[0].codec)

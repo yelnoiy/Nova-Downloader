@@ -44,6 +44,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import com.nova.downloader.analyzer.AnalysisSession
 import com.nova.downloader.analyzer.HtmlParser
+import com.nova.downloader.analyzer.InstagramEmbed
 import com.nova.downloader.core.FileTypes
 import com.nova.downloader.core.ImageItem
 import com.nova.downloader.core.SessionStore
@@ -86,6 +87,8 @@ class BrowserViewModel @Inject constructor(private val session: AnalysisSession)
 object MediaSniffer {
     /** Yayın parçaları (.ts, .m4s) tek başına anlamsızdır; yalnızca tam dosya ve yayın listeleri alınır. */
     fun isMedia(url: String): Boolean = Urls.isValid(url) && FileTypes.extOf(url) in setOf("m3u8", "mpd", "mp4", "webm", "mkv", "mov", "m4v", "mp3", "m4a", "flac", "wav", "aac")
+    /** Bazı oynatıcılar dosyayı adreste aralık vererek parça parça ister; aralık atılınca tam dosya kalır. */
+    fun whole(url: String): String = if ("bytestart=" !in url) url else url.replace(Regex("[?&](bytestart|byteend)=\\d*"), "").let { if ('?' in it) it else it.replaceFirst('&', '?') }
     fun address(input: String): String? = input.trim().takeIf { it.isNotEmpty() }?.let { Urls.normalize(it) ?: "https://duckduckgo.com/?q=" + URLEncoder.encode(it, "UTF-8") }
 }
 
@@ -142,7 +145,7 @@ fun BrowserScreen(startUrl: String?, onClose: () -> Unit, onAnalyzing: () -> Uni
                     // Arka plan iş parçacığında çağrılır; yalnızca adrese bakar, isteği değiştirmez.
                     override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
                         val url = request.url.toString()
-                        if (MediaSniffer.isMedia(url)) view.post { found[url] = Unit }
+                        if (MediaSniffer.isMedia(url)) view.post { found[MediaSniffer.whole(url)] = Unit }
                         return null
                     }
                 }
@@ -160,7 +163,8 @@ fun BrowserScreen(startUrl: String?, onClose: () -> Unit, onAnalyzing: () -> Uni
                 w.evaluateJavascript("document.documentElement.outerHTML") { raw ->
                     val html = runCatching { JSONTokener(raw).nextValue() as? String }.getOrNull()
                     if (html != null && Urls.isValid(page)) HtmlParser.parse(html, page).let { h ->
-                        (h.videos.map { it.url } + h.manifests).forEach { found[it] = Unit }; images = h.images
+                        val post = if (Urls.hostIs(page, "instagram.com")) InstagramEmbed.parse(html) else null
+                        (h.videos.map { it.url } + h.manifests + post?.items.orEmpty().mapNotNull { it.video }).forEach { found[MediaSniffer.whole(it)] = Unit }; images = h.images
                     }
                     sheet = true
                 }

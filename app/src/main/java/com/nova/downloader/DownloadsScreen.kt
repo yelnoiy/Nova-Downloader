@@ -83,7 +83,7 @@ fun DownloadEntity.imageHeaders(): Map<String, String> = runCatching { headersFr
 
 fun statusText(d: DownloadEntity, live: LiveProgress?): String = when (d.status) {
     DownloadStatus.QUEUED -> "Sırada"; DownloadStatus.PAUSED -> "Duraklatıldı"; DownloadStatus.PROCESSING -> "Kaydediliyor"
-    DownloadStatus.RUNNING -> if (live?.processing == true) "Birleştiriliyor" else "İndiriliyor"; DownloadStatus.FAILED -> d.error ?: "İndirilemedi"; DownloadStatus.DONE -> "Tamamlandı"
+    DownloadStatus.RUNNING -> if (live?.processing == true) "Birleştiriliyor" else if (live == null || live.done == 0L) "Hazırlanıyor" else "İndiriliyor"; DownloadStatus.FAILED -> d.error ?: "İndirilemedi"; DownloadStatus.DONE -> "Tamamlandı"
 }
 
 /** Medyayı uygulama içinde, diğer dosyaları uygun uygulamada açar. */
@@ -209,7 +209,7 @@ private fun ActiveCard(d: DownloadEntity, live: LiveProgress?, onAct: (Action) -
     Spacer(Modifier.height(10.dp))
     if (d.status == DownloadStatus.FAILED) Text(d.error ?: "İndirilemedi", style = MaterialTheme.typography.bodySmall, color = nova.error)
     else {
-        NovaProgress(if (running && p.processing) null else p.fraction ?: if (running) null else 0f, color = if (running) null else nova.muted)
+        NovaProgress(if (running && (p.processing || p.done == 0L)) null else p.fraction ?: if (running) null else 0f, color = if (running) null else nova.muted)
         val amount = if (p.bytes != null) "${p.done}/${p.total} görsel · ${Format.bytes(p.bytes!!)}" else if (p.total > 0) "${Format.bytes(p.done)} / ${Format.bytes(p.total)}" else if (p.done > 0) Format.bytes(p.done) else null
         val rate = if (running && !p.processing && p.speed > 0) Format.speed(p.speed) else statusText(d, live)
         info = listOfNotNull(amount, rate, if (running) p.etaSec?.let { "${Format.eta(it)} kaldı" } else null).joinToString(" · ")

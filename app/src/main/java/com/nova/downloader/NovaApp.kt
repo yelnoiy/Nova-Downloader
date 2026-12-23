@@ -9,7 +9,9 @@ import androidx.work.Configuration
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.ExistingWorkPolicy
 import androidx.work.NetworkType
+import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
@@ -53,6 +55,7 @@ class NovaApp : Application(), Configuration.Provider, ImageLoaderFactory {
     @Inject lateinit var client: Lazy<OkHttpClient>
     @Inject lateinit var manager: DownloadManager
     @Inject lateinit var launcher: WorkLauncher
+    @Inject lateinit var yt: YtDlp
 
     override val workManagerConfiguration get() = Configuration.Builder().setWorkerFactory(workers).build()
 
@@ -62,9 +65,13 @@ class NovaApp : Application(), Configuration.Provider, ImageLoaderFactory {
         super.onCreate()
         launcher.watch()
         CoroutineScope(SupervisorJob() + Dispatchers.Default).launch { manager.recover() }
+        CoroutineScope(Dispatchers.IO).launch { try { yt.prepare() } catch (_: Exception) { /* İlk kullanımda yeniden denenir ve hata orada gösterilir. */ } }
         val daily = PeriodicWorkRequestBuilder<UpkeepWorker>(1, TimeUnit.DAYS)
             .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.UNMETERED).setRequiresBatteryNotLow(true).build()).build()
         WorkManager.getInstance(this).enqueueUniquePeriodicWork("nova-bakim", ExistingPeriodicWorkPolicy.KEEP, daily)
+        // APK'daki yt-dlp zamanla eskir; ilk açılışta ve günler sonra Wi-Fi beklemeden yenilenir (yaklaşık 3 MB).
+        if (yt.stale()) WorkManager.getInstance(this).enqueueUniqueWork("nova-altyapi", ExistingWorkPolicy.KEEP,
+            OneTimeWorkRequestBuilder<UpkeepWorker>().setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()).build())
     }
 }
 

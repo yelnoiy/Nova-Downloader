@@ -1,6 +1,7 @@
 package com.nova.downloader.adapters
 
 import com.nova.downloader.analyzer.Manifests
+import com.nova.downloader.analyzer.PageFetcher
 import com.nova.downloader.core.ErrorKind
 import com.nova.downloader.core.MediaAnalysis
 import com.nova.downloader.core.MediaKind
@@ -13,6 +14,7 @@ import com.nova.downloader.core.Transport
 import com.nova.downloader.core.Urls
 import com.nova.downloader.core.VideoSource
 import com.nova.downloader.engine.CookieFile
+import com.nova.downloader.engine.InfoCache
 import com.nova.downloader.engine.YtDlp
 import org.json.JSONException
 import org.json.JSONObject
@@ -21,7 +23,7 @@ import java.util.Locale
 /** yt-dlp ile okunan bir video sitesi. */
 class VideoSiteAdapter(
     override val id: String, override val displayName: String, private val domains: List<String>,
-    private val yt: YtDlp, private val cookies: CookieFile,
+    private val yt: YtDlp, private val cookies: CookieFile, private val infos: InfoCache,
     override val needsLogin: Boolean = false, override val loginUrl: String? = null, override val priority: Int = 50
 ) : PlatformAdapter {
     override val section = Section.VIDEO
@@ -29,41 +31,51 @@ class VideoSiteAdapter(
     override fun matches(url: String) = domains.isEmpty() || Urls.hostIs(url, *domains.toTypedArray())
 
     override suspend fun analyze(url: String): MediaAnalysis? {
+        var loggedIn = false
         val out = cookies.use(url) { file ->
+            loggedIn = file != null
             yt.run(url, buildList {
                 add("--dump-single-json" to null); add("--no-playlist" to null); add("--playlist-items" to "1:20")
                 add("--no-warnings" to null); add("--socket-timeout" to "20")
                 file?.let { add("--cookies" to it.path) }
             })
         }
-        return YtInfo.parse(out, url, displayName.takeIf { domains.isNotEmpty() })
+        val media = YtInfo.parse(out, url, displayName.takeIf { domains.isNotEmpty() })
+        if (!loggedIn) YtInfo.entries(out).forEach { (e, item) -> if (!e.optBoolean("is_live")) infos.save(url, item, e.toString()) }
+        return media
     }
 
     companion object {
-        fun all(yt: YtDlp, cookies: CookieFile) = listOf(
-            VideoSiteAdapter("youtube", "YouTube", listOf("youtube.com", "youtu.be"), yt, cookies),
-            VideoSiteAdapter("instagram-video", "Instagram", listOf("instagram.com"), yt, cookies, true, "https://www.instagram.com/accounts/login/"),
-            VideoSiteAdapter("tiktok", "TikTok", listOf("tiktok.com"), yt, cookies),
-            VideoSiteAdapter("facebook", "Facebook", listOf("facebook.com", "fb.watch"), yt, cookies, true, "https://m.facebook.com/login"),
-            VideoSiteAdapter("x", "X / Twitter", listOf("x.com", "twitter.com"), yt, cookies, false, "https://x.com/login"),
-            VideoSiteAdapter("reddit-video", "Reddit", listOf("reddit.com", "v.redd.it"), yt, cookies, false, "https://www.reddit.com/login", priority = 40),
-            VideoSiteAdapter("vimeo", "Vimeo", listOf("vimeo.com"), yt, cookies),
-            VideoSiteAdapter("dailymotion", "Dailymotion", listOf("dailymotion.com", "dai.ly"), yt, cookies),
-            VideoSiteAdapter("twitch", "Twitch", listOf("twitch.tv"), yt, cookies),
-            VideoSiteAdapter("pinterest-video", "Pinterest", listOf("pinterest.com", "pin.it"), yt, cookies),
-            VideoSiteAdapter("genel", "Diğer siteler", emptyList(), yt, cookies, priority = -1)
+        fun all(yt: YtDlp, cookies: CookieFile, infos: InfoCache, fetcher: PageFetcher) = listOf(
+            VideoSiteAdapter("youtube", "YouTube", listOf("youtube.com", "youtu.be"), yt, cookies, infos),
+            InstagramAdapter(fetcher, Section.VIDEO, VideoSiteAdapter("instagram-ytdlp", "Instagram", listOf("instagram.com"), yt, cookies, infos)),
+            VideoSiteAdapter("tiktok", "TikTok", listOf("tiktok.com"), yt, cookies, infos),
+            VideoSiteAdapter("facebook", "Facebook", listOf("facebook.com", "fb.watch"), yt, cookies, infos, true, "https://m.facebook.com/login"),
+            VideoSiteAdapter("x", "X / Twitter", listOf("x.com", "twitter.com"), yt, cookies, infos, false, "https://x.com/login"),
+            VideoSiteAdapter("reddit-video", "Reddit", listOf("reddit.com", "v.redd.it"), yt, cookies, infos, false, "https://www.reddit.com/login", priority = 40),
+            VideoSiteAdapter("vimeo", "Vimeo", listOf("vimeo.com"), yt, cookies, infos),
+            VideoSiteAdapter("dailymotion", "Dailymotion", listOf("dailymotion.com", "dai.ly"), yt, cookies, infos),
+            VideoSiteAdapter("twitch", "Twitch", listOf("twitch.tv"), yt, cookies, infos),
+            VideoSiteAdapter("pinterest-video", "Pinterest", listOf("pinterest.com", "pin.it"), yt, cookies, infos),
+            VideoSiteAdapter("genel", "Diğer siteler", emptyList(), yt, cookies, infos, priority = -1)
         )
     }
 }
 
 /** yt-dlp'nin bilgi JSON'unu kalite listesine çevirir. */
 object YtInfo {
-    fun parse(json: String, pageUrl: String, platform: String?): MediaAnalysis {
-        val o = try { JSONObject(json.trim().lines().last { it.startsWith("{") }) } catch (e: NoSuchElementException) {
+    private fun entries(o: JSONObject): List<Pair<JSONObject, Int?>> {
+        val list = if (o.optString("_type") == "playlist") o.optJSONArray("entries")?.let { a -> List(a.length()) { a.optJSONObject(it) } }.orEmpty() else null
+        return list?.mapIndexedNotNull { i, e -> e?.let { it to i + 1 } } ?: listOf(o to null)
+    }
+    fun entries(json: String) = entries(read(json))
+    private fun read(json: String): JSONObject = try { JSONObject(json.trim().lines().last { it.startsWith("{") }) } catch (e: NoSuchElementException) {
             throw NovaException(ErrorKind.UNSUPPORTED, cause = e)
         } catch (e: JSONException) { throw NovaException(ErrorKind.UNKNOWN, "Video bilgisi okunamadı.", cause = e) }
-        val list = if (o.optString("_type") == "playlist") o.optJSONArray("entries")?.let { a -> List(a.length()) { a.optJSONObject(it) } }.orEmpty() else null
-        val entries = list?.mapIndexedNotNull { i, e -> e?.let { it to i + 1 } } ?: listOf(o to null)
+
+    fun parse(json: String, pageUrl: String, platform: String?): MediaAnalysis {
+        val o = read(json)
+        val entries = entries(o)
         if (entries.isEmpty()) throw NovaException(ErrorKind.UNSUPPORTED)
         var drm = false
         val sources = entries.mapNotNull { (e, item) -> source(e, pageUrl, item).also { if (it == null && hasDrm(e)) drm = true } }

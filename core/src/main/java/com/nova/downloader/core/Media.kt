@@ -94,6 +94,8 @@ interface PlatformAdapter {
     /** Büyük değer önce denenir. */
     val priority: Int get() = 0
     fun matches(url: String): Boolean
+    /** Otomatik okuma olmazsa dahili tarayıcıda açılacak adres. */
+    fun browserUrl(url: String): String = url
     /** Medya bulunamazsa null döner ve sıradaki yöntem denenir. */
     suspend fun analyze(url: String): MediaAnalysis?
 }
