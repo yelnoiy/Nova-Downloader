@@ -35,8 +35,9 @@ class PageFetcher @Inject constructor(private val client: OkHttpClient) {
             return client.newCall(request).runCancellable { r ->
                 if (!r.isSuccessful) throw Errors.fromHttp(r.code, r.header("Retry-After"), Urls.looksSigned(url))
                 val mime = r.header("Content-Type").orEmpty().substringBefore(';').trim().lowercase()
-                val textual = mime.isEmpty() || mime.startsWith("text/") || "json" in mime || "xml" in mime || "mpegurl" in mime
                 val body = r.body!!
+                // Birçok sunucu yayın listesini yanlış türle (ör. octet-stream) yollar; türe değil içeriğe bakılır.
+                val textual = mime.isEmpty() || mime.startsWith("text/") || "json" in mime || "xml" in mime || "mpegurl" in mime || isManifest(body)
                 val text = if (!textual) null else {
                     val s = body.source()
                     s.request(MAX_TEXT)
@@ -52,6 +53,12 @@ class PageFetcher @Inject constructor(private val client: OkHttpClient) {
 
     suspend fun text(url: String, headers: Map<String, String> = emptyMap()): String =
         open(url, headers).text ?: throw NovaException(ErrorKind.UNSUPPORTED)
+
+    private fun isManifest(body: okhttp3.ResponseBody): Boolean {
+        val s = body.source(); s.request(64)
+        val start = s.buffer.snapshot(minOf(s.buffer.size, 64).toInt()).utf8().trimStart('\uFEFF', ' ', '\r', '\n')
+        return start.startsWith("#EXTM3U") || start.startsWith("<MPD") || start.startsWith("<?xml")
+    }
 
     private companion object { const val MAX_TEXT = 6L * 1024 * 1024 }
 }

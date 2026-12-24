@@ -93,7 +93,7 @@ class BrowserViewModel @Inject constructor(private val session: AnalysisSession)
 object MediaSniffer {
     /** Yayın parçaları (.ts, .m4s) tek başına anlamsızdır; yalnızca tam dosya ve yayın listeleri alınır. */
     fun isMedia(url: String): Boolean = Urls.isValid(url) && (".m3u8" in url || FileTypes.extOf(url) in setOf("m3u8", "mpd", "mp4", "webm", "mkv", "mov", "m4v", "mp3", "m4a", "flac", "wav", "aac"))
-    fun headers(sent: Map<String, String>?): Map<String, String> = sent.orEmpty().filterKeys { it.equals("Referer", true) || it.equals("User-Agent", true) }
+    fun headers(sent: Map<String, String>?): Map<String, String> = sent.orEmpty().filterKeys { it.equals("Referer", true) || it.equals("Origin", true) || it.equals("User-Agent", true) }
     /** Sayfanın o anki hâlinde (betikler çalıştıktan sonra) yazılı olan video adresleri. */
     fun inPage(html: String, page: String): List<String> = HtmlParser.parse(html, page).let { h -> h.videos.map { it.url } + h.manifests } +
         (if (Urls.hostIs(page, "instagram.com")) InstagramEmbed.parse(html) else null)?.items.orEmpty().mapNotNull { it.video }
@@ -163,6 +163,7 @@ fun BrowserScreen(startUrl: String?, onClose: () -> Unit, onAnalyzing: () -> Uni
                     }
                 }
                 setDownloadListener { url, _, _, _, _ -> if (Urls.isValid(url)) { vm.analyze(url); onAnalyzing() } }
+                PageHook.attach(this) { u, h -> found.putIfAbsent(MediaSniffer.whole(u), h) }
                 web = this
                 startUrl?.takeIf { it.isNotBlank() }?.let { loadUrl(it) }
             }
@@ -206,7 +207,7 @@ fun FoundSheet(videos: List<String>, images: List<ImageItem>, onPick: (List<Stri
                         Text(com.nova.downloader.core.Names.fromUrl(u), style = MaterialTheme.typography.titleSmall, color = nova.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(Urls.host(u), style = MaterialTheme.typography.bodySmall, color = nova.muted, maxLines = 1)
                     }
-                    Tag(FileTypes.extOf(u).uppercase(), color = nova.accentText)
+                    Tag(FileTypes.extOf(u).ifEmpty { "yayın" }.uppercase(), color = nova.accentText)
                 }
             }
         }

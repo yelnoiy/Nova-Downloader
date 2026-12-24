@@ -54,6 +54,7 @@ class HiddenPage @Inject constructor(@ApplicationContext private val context: Co
                     return null
                 }
             }
+            PageHook.attach(web) { u, h -> found.putIfAbsent(MediaSniffer.whole(u), h) }
             web.measure(View.MeasureSpec.makeMeasureSpec(1080, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(1920, View.MeasureSpec.EXACTLY))
             web.layout(0, 0, 1080, 1920)
             web.onResume()

@@ -68,6 +68,7 @@ class UniversalAnalyzer @Inject constructor(private val fetcher: PageFetcher, ad
     /** Tarayıcının sayfada gördüğü adresleri kalite bilgisiyle bir araya getirir. */
     suspend fun detected(pageUrl: String, title: String, videos: List<SniffedMedia>, images: List<ImageItem>): MediaAnalysis = coroutineScope {
         var drm = false
+        val errors = java.util.Collections.synchronizedList(ArrayList<NovaException>())
         val children = java.util.Collections.synchronizedSet(HashSet<String>())
         val found = videos.distinctBy { it.url }.take(16).mapIndexed { i, v ->
             async {
@@ -77,13 +78,14 @@ class UniversalAnalyzer @Inject constructor(private val fetcher: PageFetcher, ad
                     val text = p.text
                     if (text != null) { children += Manifests.children(text, p.url); streamSource("t$i", v.url, Manifests.parse(text), headers, null) }
                     else VideoSource("t$i", v.url, Names.fromUrl(v.url), Transport.HTTP, listOf(Quality(0, sizeBytes = p.size, directUrl = v.url)), true, headers = headers, previewUrl = v.url)
-                } catch (e: NovaException) { if (e.kind == ErrorKind.DRM) drm = true; null }
+                } catch (e: NovaException) { if (e.kind == ErrorKind.DRM) drm = true else errors += e; null }
             }
         }.awaitAll().filterNotNull()
         // Kaliteli ana listeler önde; reklam olabilecek küçük dosyalar sonda.
         val sources = found.filter { it.url !in children }.sortedWith(compareByDescending<VideoSource> { it.transport == Transport.YTDLP }.thenByDescending { it.qualities.size }.thenByDescending { it.qualities.firstOrNull()?.sizeBytes ?: 0 })
         if (sources.isEmpty() && drm) throw NovaException(ErrorKind.DRM)
-        if (sources.isEmpty() && images.isEmpty()) throw NovaException(ErrorKind.UNSUPPORTED)
+        // Yayın bulundu ama açılamadıysa "medya yok" yerine gerçek neden söylenir.
+        if (sources.isEmpty() && images.isEmpty()) throw errors.firstOrNull { it.kind != ErrorKind.UNSUPPORTED } ?: NovaException(ErrorKind.UNSUPPORTED)
         MediaAnalysis(pageUrl, if (sources.isNotEmpty()) MediaKind.VIDEO else MediaKind.GALLERY, title.ifBlank { Urls.host(pageUrl) }, Urls.host(pageUrl), videos = sources, images = images, folder = Names.sanitize(title, Urls.host(pageUrl)))
     }
 
@@ -221,7 +223,7 @@ class AnalysisSession @Inject constructor(private val analyzer: UniversalAnalyze
         val page = sniffer.sniff(analyzer.platforms.firstOrNull { it.matches(url) }?.browserUrl(url) ?: url)
         if (page != null && page.videos.isNotEmpty()) try {
             return analyzer.detected(page.url, page.title.ifBlank { quick?.title.orEmpty() }, page.videos, emptyList()).copy(pageUrl = url, thumbnail = quick?.thumbnail)
-        } catch (e: NovaException) { if (e.kind == ErrorKind.DRM) throw e }
+        } catch (e: NovaException) { if (e.kind == ErrorKind.DRM) throw e; if (e.kind != ErrorKind.UNSUPPORTED) failure = e }
         // Video bölümünden arandıysa sayfadaki görseller sonuç gibi gösterilmez.
         return quick?.takeIf { from == null } ?: throw failure ?: NovaException(ErrorKind.UNSUPPORTED)
     }

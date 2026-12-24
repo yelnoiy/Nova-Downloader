@@ -33,6 +33,16 @@ class AnalyzerTest {
         assertEquals(url("/oynat"), v.headers["Referer"])
     }
 
+    @Test fun `uzantisiz ve yanlis turle gelen m3u8 taninir`() = runBlocking {
+        pages["/ders/yayin"] = MockResponse().setHeader("Content-Type", "application/octet-stream").setBody(master)
+        pages["/kapali"] = MockResponse().setResponseCode(403)
+        assertEquals(listOf("1080p", "720p"), analyzer.analyze(url("/ders/yayin?id=5")).videos.single().qualities.map { it.label })
+        val d = analyzer.detected(url("/ders"), "Ders 1", listOf(SniffedMedia(url("/ders/yayin?id=5"), mapOf("Referer" to "https://okul/"))), emptyList())
+        val v = d.videos.single()
+        assertEquals(Transport.YTDLP, v.transport); assertEquals("https://okul/", v.headers["Referer"]); assertEquals(2, v.qualities.size)
+        fails(ErrorKind.FORBIDDEN) { analyzer.detected(url("/ders"), "Ders 1", listOf(SniffedMedia(url("/kapali"))), emptyList()) }
+    }
+
     @Test fun `html5 kaliteleri tek kaynakta toplanir`() = runBlocking {
         html("/v", "<title>V</title><video poster='/p.jpg'><source src='/a.mp4' size='720'><source src='/b.mp4' label='360p'><source src='/yok.mp4' label='1080p'></video>")
         for (p in listOf("/a.mp4", "/b.mp4")) pages[p] = MockResponse().setHeader("Content-Type", "video/mp4").setBody("x".repeat(100))

@@ -15,6 +15,7 @@ dependencies {
     api(project(":core"))
     api(project(":ui"))
     api(project(":media-analyzer"))
+    implementation(libs.webkit)
     implementation(libs.hilt.android)
     ksp(libs.hilt.compiler)
     implementation(libs.hilt.navigation)
