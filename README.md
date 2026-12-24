@@ -6,7 +6,7 @@ Android için video, görsel ve dosya indirme yöneticisi. Kotlin, Jetpack Compo
 
 - **Tek bağlantı analizi:** Yapıştırılan, paylaşılan veya dahili tarayıcıdan gelen bağlantının türünü bulur ve doğru bölümü açar.
 - **Video:** HTML5, HLS ve DASH kaynakları; yalnızca gerçekten var olan kaliteler; MP4/MKV/WebM; MP3/M4A/AAC/FLAC/WAV; SRT/VTT altyazı.
-- **Görsel:** Özgün boyutu tercih etme, çözünürlük okuma, yinelenenleri gizleme, çoklu seçim, ZIP, Pixiv adaptörü.
+- **Görsel:** Özgün boyutu tercih etme, çözünürlük okuma, yinelenenleri gizleme, çoklu seçim, ZIP, Pixiv ve DeviantArt'a dahili tarayıcıda kendi hesabınla giriş.
 - **İndirme motoru:** Çok bağlantı, HTTP Range, kaldığı yerden devam, kuyruk, öncelik, hız sınırı, yeniden deneme.
 - **Kitaplık, oynatıcı, tarayıcı, açık/koyu tema ve tablet düzeni.**
 - **Güncelleme:** Yeni sürümü GitHub'dan bulur, SHA-256 ile doğrular; kurulumu Android onaylatır.

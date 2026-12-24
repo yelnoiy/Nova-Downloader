@@ -119,16 +119,25 @@ fun ImageScreen(
         if (state is AnalysisState.Failed) item { FailurePanel(state.error, state.loginUrl, onLogin, state.openUrl) }
         item {
             Panel {
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        Text("Pixiv oturumu", style = MaterialTheme.typography.titleSmall, color = nova.text)
-                        Text("Kısıtlı eserler için Pixiv'e kendi hesabınla dahili tarayıcıda giriş yap. Şifreni NOVA görmez ve saklamaz.", style = MaterialTheme.typography.bodySmall, color = nova.muted)
-                    }
-                    GhostButton("Giriş", { onLogin("https://accounts.pixiv.net/login") })
+                Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    LoginRow("Pixiv", "Kısıtlı eserler için") { onLogin("https://accounts.pixiv.net/login") }
+                    LoginRow("DeviantArt", "Yetişkin işaretli eserler ve sanatçının indirmeye açtığı özgün dosyalar için") { onLogin("https://www.deviantart.com/users/login") }
+                    Text("Kendi hesabınla dahili tarayıcıda giriş yaparsın. Şifreni NOVA görmez ve saklamaz.", style = MaterialTheme.typography.bodySmall, color = nova.muted)
                 }
             }
         }
         item { PlatformList("Görsel siteleri", platforms) }
+    }
+}
+
+@Composable
+private fun LoginRow(site: String, why: String, onLogin: () -> Unit) {
+    Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text("$site oturumu", style = MaterialTheme.typography.titleSmall, color = nova.text)
+            Text(why, style = MaterialTheme.typography.bodySmall, color = nova.muted)
+        }
+        GhostButton("Giriş", onLogin, Modifier.semantics { contentDescription = "$site girişi" })
     }
 }
 

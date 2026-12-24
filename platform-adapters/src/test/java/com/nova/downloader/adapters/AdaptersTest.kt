@@ -55,12 +55,44 @@ class AdaptersTest {
         assertNull(a.analyze("https://www.reddit.com/r/a/comments/2/t/"))
     }
 
+    private fun deviant(id: Int, art: String, extended: String = "{}", signedIn: Boolean = false) {
+        val media = """{"baseUri":"https://w/f/a.jpg","prettyName":"guzel","token":["T0","T1"],"types":[{"t":"150","r":0,"c":"/k/<prettyName>-150.jpg","w":150,"h":100},{"t":"350T","r":0,"c":"/k/<prettyName>-350.jpg","w":600,"h":400},{"t":"fullview","r":1,"c":"/k/<prettyName>-full.jpg","w":1200,"h":800}]}"""
+        val state = """{"@@entities":{"user":{"7":{"username":"Çizer"}},"deviation":{"$id":{"title":"Dağ's","author":7,"media":$media,$art}},"deviationExtended":{"$id":$extended}},"@@publicSession":{"isLoggedIn":$signedIn}}"""
+        val js = state.replace("\\", "\\\\").replace("\"", "\\\"").replace("'", "\\'")
+        pages["/cizer/art/Dag-$id"] = "<html><script>window.__INITIAL_STATE__ = JSON.parse(\"$js\");window.x=1</script></html>"
+    }
+
+    @Test fun `deviantart oturumsuz sayfadaki en buyuk gorsel`() = runBlocking {
+        deviant(1, """"type":"image","isDownloadable":true,"blockReasons":[]""", """{"additionalMedia":[{"media":{"baseUri":"https://w/f/b.jpg","types":[{"t":"fullview","w":900,"h":900}]}}]}""")
+        val m = DeviantArtAdapter(f, base, base).analyze("https://www.deviantart.com/cizer/art/Dag-1")!!
+        assertEquals(listOf("https://w/f/a.jpg/k/guzel-full.jpg?token=T1", "https://w/f/b.jpg"), m.images.map { it.url })
+        assertEquals("https://w/f/a.jpg/k/guzel-350.jpg?token=T0", m.images[0].thumbUrl); assertEquals("Dağ's", m.title); assertEquals("Çizer", m.author)
+    }
+
+    @Test fun `deviantart ozgun dosyasi yalnizca oturumla ve calisiyorsa`() = runBlocking {
+        fun ext(file: String) = """{"download":{"url":"$base/download/$file","width":8000,"height":5000}}"""
+        pages["/download/a.png"] = "{}"
+        deviant(2, """"type":"image","blockReasons":[]""", ext("a.png"), true)
+        deviant(5, """"type":"image","blockReasons":[]""", ext("a.png"), false)
+        deviant(6, """"type":"image","blockReasons":[]""", ext("yok.png"), true)
+        val a = DeviantArtAdapter(f, base, base)
+        assertEquals(listOf(8000, 1200, 1200), listOf(2, 5, 6).map { a.analyze("https://www.deviantart.com/cizer/art/Dag-$it")!!.images.single().width })
+    }
+
+    @Test fun `deviantart kisitli eser giris ister`() = runBlocking {
+        deviant(3, """"type":"image","isMature":true,"isBlocked":true,"blockReasons":["mature_loggedout"]""")
+        deviant(4, """"type":"image","isMature":true,"isBlocked":true,"blockReasons":["mature_filter"]""", signedIn = true)
+        val a = DeviantArtAdapter(f, base, base)
+        for ((id, word) in listOf(3 to "Giriş yapıp", 4 to "ayarlarından"))
+            try { a.analyze("https://www.deviantart.com/cizer/art/Dag-$id"); fail() } catch (e: NovaException) { assertEquals(ErrorKind.LOGIN_REQUIRED, e.kind); assertTrue(e.message!!, word in e.message!!) }
+    }
+
     @Test fun `diger gorsel siteleri`() = runBlocking {
         pages["/oembed"] = """{"type":"photo","title":"D","author_name":"a","url":"https://w/x.jpg","width":"800","height":"600"}"""
         pages["/projects/Ab1.json"] = """{"title":"A","user":{"full_name":"N"},"assets":[{"asset_type":"image","image_url":"https://c/1.jpg","width":5,"height":6},{"asset_type":"video"}]}"""
         pages["/services/oembed/"] = """{"type":"photo","title":"F","author_name":"a","url":"https://live.staticflickr.com/1_b.jpg","width":1024,"height":768}"""
         pages["/api/read/json"] = """var tumblr_api_read = {"posts":[{"slug":"bir-iki","photos":[{"photo-url-1280":"https://t/1.jpg","width":9,"height":8}],"photo-caption":""}]};"""
-        assertEquals(800, DeviantArtAdapter(f, base).analyze("https://www.deviantart.com/a/art/x-1")!!.images[0].width)
+        assertEquals(800, DeviantArtAdapter(f, base, base).analyze("https://www.deviantart.com/a/art/x-1")!!.images[0].width)
         assertEquals(1, ArtStationAdapter(f, base).analyze("https://www.artstation.com/artwork/Ab1")!!.images.size)
         assertEquals("F", FlickrAdapter(f, base).analyze("https://www.flickr.com/photos/a/1")!!.title)
         val t = TumblrAdapter(f, base).analyze("https://www.tumblr.com/staff/123456789/bir-iki")!!

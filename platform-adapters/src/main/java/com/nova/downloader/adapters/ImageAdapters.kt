@@ -16,6 +16,7 @@ import com.nova.downloader.core.Urls
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
+import org.json.JSONTokener
 import org.jsoup.Jsoup
 import java.net.URLEncoder
 
@@ -58,12 +59,74 @@ class RedditAdapter(private val fetcher: PageFetcher, private val base: String =
     }
 }
 
-/** DeviantArt'ın resmî oEmbed hizmeti. */
-class DeviantArtAdapter(private val fetcher: PageFetcher, private val base: String = "https://backend.deviantart.com") : ImageAdapter("deviantart", "DeviantArt", "deviantart.com", "fav.me") {
+/**
+ * DeviantArt eser sayfası, kullanıcının dahili tarayıcıdaki oturumuyla okunur: oturum açıkken yetişkin işaretli eserler ve
+ * sanatçının indirmeye açtığı özgün dosyalar da gelir. Sayfa okunamazsa resmî oEmbed hizmeti kullanılır.
+ */
+class DeviantArtAdapter(private val fetcher: PageFetcher, private val base: String = "https://backend.deviantart.com", private val site: String = SITE) : ImageAdapter("deviantart", "DeviantArt", "deviantart.com", "fav.me") {
+    override val loginUrl = "$SITE/users/login"
+
     override suspend fun analyze(url: String): MediaAnalysis? {
+        val page = try { fetcher.open(url.replace(Regex("^https?://(www\\.)?deviantart\\.com"), site)) } catch (e: NovaException) { null }
+        val state = page?.text?.let(::state)
+        val id = page?.let { ID.find(it.url)?.groupValues?.get(1) }
+        val entities = state?.optJSONObject("@@entities")
+        val art = entities?.optJSONObject("deviation")?.optJSONObject(id.orEmpty())
+        return if (art != null) fromPage(url, id!!, art, entities, state.optJSONObject("@@publicSession")?.optBoolean("isLoggedIn") == true) else oembed(url)
+    }
+
+    private suspend fun fromPage(url: String, id: String, art: JSONObject, entities: JSONObject, signedIn: Boolean): MediaAnalysis? {
+        val reasons = art.optJSONArray("blockReasons")?.toString().orEmpty()
+        if (art.optBoolean("isBlocked") || "mature" in reasons) throw NovaException(ErrorKind.LOGIN_REQUIRED, when {
+            !signedIn -> "Bu DeviantArt eseri giriş istiyor. Giriş yapıp yeniden dene."
+            art.optBoolean("isMature") -> "DeviantArt bu yetişkin işaretli eseri hesabında gizliyor. DeviantArt ayarlarından yetişkin içeriği açıp yeniden dene."
+            else -> "Bu DeviantArt eseri hesabına açık değil; sanatçı yalnızca belirli kişilere açmış olabilir."
+        })
+        // Videolar ve yazılar görsel değildir.
+        if (art.optString("type") != "image") return null
+        val more = entities.optJSONObject("deviationExtended")?.optJSONObject(id)
+        val shown = art.optJSONObject("media")?.let(::largest)
+        // Sanatçının indirmeye açtığı dosya yalnızca oturumla iner; adres oturumsuz ziyaretçiye de yazılır ama 404 döner.
+        val original = more?.optJSONObject("download")?.takeIf { signedIn && it.optInt("width") > (shown?.width ?: 0) }?.let { d -> d.str("url")?.let { ImageItem(it, shown?.thumbUrl ?: it, d.num("width")?.toInt(), d.num("height")?.toInt(), headers = mapOf("Referer" to "$SITE/")) } }
+            ?.takeIf { opens(it) }
+        val others = more?.optJSONArray("additionalMedia")?.objects().orEmpty().mapNotNull { it.optJSONObject("media")?.let(::largest) }
+        val author = entities.optJSONObject("user")?.optJSONObject(art.optString("author"))?.str("username")
+        return result(url, art.optString("title"), author, listOfNotNull(original ?: shown) + others)
+    }
+
+    private suspend fun opens(i: ImageItem) = try { fetcher.open(i.url, i.headers).mime.let { "html" !in it } } catch (e: NovaException) { false }
+
+    /** Sayfanın kendisinin gösterdiği boylardan en büyüğü. */
+    private fun largest(media: JSONObject): ImageItem? {
+        val root = media.str("baseUri") ?: return null
+        val tokens = media.optJSONArray("token")
+        val sizes = media.optJSONArray("types")?.objects().orEmpty().flatMap { t -> (listOf(t) + t.optJSONArray("ss")?.objects().orEmpty()).map { t to it } }
+        fun address(type: JSONObject, size: JSONObject): String {
+            val token = tokens?.let { it.optString(type.optInt("r").coerceAtMost(it.length() - 1)) }.orEmpty()
+            val file = size.str("b") ?: (root + size.str("c").orEmpty().replace("<prettyName>", media.optString("prettyName")))
+            return if (token.isEmpty()) file else "$file?token=$token"
+        }
+        fun width(p: Pair<JSONObject, JSONObject>) = p.second.optInt("w")
+        val best = sizes.filter { it.first.optString("t") in setOf("fullview", "gif") }.maxByOrNull(::width) ?: sizes.maxByOrNull(::width) ?: return null
+        val small = sizes.filter { width(it) in 250..700 }.maxByOrNull(::width) ?: best
+        return ImageItem(address(best.first, best.second), address(small.first, small.second), best.second.num("w")?.toInt(), best.second.num("h")?.toInt())
+    }
+
+    private suspend fun oembed(url: String): MediaAnalysis? {
         val o = json(fetcher.text("$base/oembed?format=json&url=${enc(url)}"))
         val image = o.str("fullsize_url") ?: o.str("url")?.takeIf { o.optString("type") == "photo" } ?: return null
         return result(url, o.optString("title"), o.str("author_name"), listOf(ImageItem(image, o.str("thumbnail_url") ?: image, o.num("width")?.toInt(), o.num("height")?.toInt())))
+    }
+
+    private companion object {
+        const val SITE = "https://www.deviantart.com"
+        val ID = Regex("/art/(?:[^/?#]*-)?(\\d+)(?:[/?#]|$)")
+        /** Sayfa verisi, JSON.parse'a verilen kaçışlı bir metin olarak yazılıdır. */
+        fun state(html: String): JSONObject? {
+            val mark = html.indexOf("window.__INITIAL_STATE__").takeIf { it >= 0 } ?: return null
+            val quote = html.indexOf("JSON.parse(\"", mark).takeIf { it >= 0 } ?: return null
+            return try { JSONObject(JSONTokener(html.substring(quote + 11)).nextValue() as String) } catch (e: JSONException) { null } catch (e: ClassCastException) { null }
+        }
     }
 }
 

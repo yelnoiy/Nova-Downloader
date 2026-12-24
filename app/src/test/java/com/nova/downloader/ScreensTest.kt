@@ -80,6 +80,12 @@ class ScreensTest {
         rule.onNodeWithText("ZIP").performClick(); assertEquals(6 to true, zip)
     }
     @Test @Config(qualifiers = "w900dp-h700dp-mdpi") fun `gorsel tablet`() = show("gorsel-tablet") { ImageScreen(AnalysisState.Ready(gallery), Gallery(gallery), emptyList(), {}, {}, { _, _, _ -> }, { _, _ -> }, {}) }
+    @Test fun `gorsel girisleri`() {
+        val opened = mutableListOf<String>()
+        show("gorsel-giris") { ImageScreen(AnalysisState.Idle, null, emptyList(), {}, {}, { _, _, _ -> }, { _, _ -> }, { opened += it }) }
+        rule.onNodeWithContentDescription("DeviantArt girişi").performClick(); rule.onNodeWithContentDescription("Pixiv girişi").performClick()
+        assertEquals(listOf("https://www.deviantart.com/users/login", "https://accounts.pixiv.net/login"), opened)
+    }
     @Test fun `suren indirmeler`() = show("indirmeler-koyu") { Downloads(0) }
     @Test fun `kitaplik`() = show("kitaplik-acik", ThemeMode.LIGHT) { Downloads(1) }
     @Test @Config(qualifiers = "w400dp-h2300dp-xhdpi") fun `ayarlar`() = show("ayarlar-koyu") {

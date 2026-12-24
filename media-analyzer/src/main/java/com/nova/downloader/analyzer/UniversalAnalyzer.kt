@@ -53,6 +53,8 @@ class UniversalAnalyzer @Inject constructor(private val fetcher: PageFetcher, ad
         for (a in special) attempt { a.analyze(url) }?.let { return it }
 
         val generic = attempt { generic(url, prefer) }
+        // Görsel sitesi giriş istediyse sayfadaki bulanık ön izleme veya başka eserler sonuç gibi gösterilmez.
+        failure?.takeIf { it.kind == ErrorKind.LOGIN_REQUIRED && generic?.videos.isNullOrEmpty() && generic?.file == null && special.any { s -> s.section == Section.IMAGE } }?.let { throw it }
         // Sayfada yalnızca görsel bulunduysa ve kullanıcı görsel istemediyse gömülü video olabilir.
         if (generic != null && (generic.videos.isNotEmpty() || generic.file != null || prefer == Section.IMAGE || generic.kind == MediaKind.IMAGE)) return generic
         // Site gönderiyi vermediyse sayfadaki kapak görseli sonuç gibi gösterilmez.

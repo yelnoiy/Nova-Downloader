@@ -30,6 +30,15 @@ class LiveArchiveTest {
         assertTrue(g.videos.any { v -> v.qualities.any { it.height == 1080 } })
     }
 
+    @Test fun `deviantart herkese acik eser`() = runBlocking {
+        assumeTrue(System.getenv("NOVA_DEVIANT") == "1")
+        val agent = OkHttpClient.Builder().addInterceptor { it.proceed(it.request().newBuilder().header("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Mobile Safari/537.36").build()) }.build()
+        val i = DeviantArtAdapter(PageFetcher(agent)).analyze("https://www.deviantart.com/maxharven/art/Green-Plain-Beneath-a-Giant-Blue-Planet-Anime-Landscape-Painting-1418935231")!!.images[0]
+        val p = PageFetcher(agent).open(i.url)
+        println("DEVIANT ${i.width}x${i.height} ${p.mime} ${p.size} bayt ${i.url.substringBefore("?")}")
+        assertTrue(p.mime.startsWith("image/")); assertTrue(i.width!! >= 1000)
+    }
+
     @Test fun `kisa film gercekten iner`() = runBlocking {
         live()
         val m = ArchiveAdapter(PageFetcher(client)).analyze("https://archive.org/details/DogCart1947")!!
