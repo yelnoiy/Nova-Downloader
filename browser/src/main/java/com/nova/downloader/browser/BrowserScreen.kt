@@ -1,16 +1,10 @@
 package com.nova.downloader.browser
 
-import android.annotation.SuppressLint
-import android.graphics.Bitmap
 import android.view.ViewGroup
+import android.widget.FrameLayout
 import android.webkit.CookieManager
-import android.webkit.WebResourceRequest
-import android.webkit.WebResourceResponse
-import android.webkit.WebSettings
 import android.webkit.WebStorage
 import android.webkit.WebView
-import android.webkit.WebViewClient
-import android.webkit.WebChromeClient
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
@@ -99,11 +93,13 @@ object MediaSniffer {
         (if (Urls.hostIs(page, "instagram.com")) InstagramEmbed.parse(html) else null)?.items.orEmpty().mapNotNull { it.video }
     /** Bazı oynatıcılar dosyayı adreste aralık vererek parça parça ister; aralık atılınca tam dosya kalır. */
     fun whole(url: String): String = if ("bytestart=" !in url) url else url.replace(Regex("[?&](bytestart|byteend)=\\d*"), "").let { if ('?' in it) it else it.replaceFirst('&', '?') }
+    /** Google, uygulama içi tarayıcılarda (WebView) hesabıyla girişe izin vermez; bu sayfalar açılırsa giriş hiç tamamlanmaz. */
+    fun isGoogleLogin(url: String): Boolean = Urls.host(url) == "accounts.google.com" &&
+        runCatching { java.net.URL(url).path }.getOrDefault("").let { p -> "oauth" in p || p.startsWith("/gsi/") || Regex("^(/v\\d+)?/signin/").containsMatchIn(p) }
     fun address(input: String): String? = input.trim().takeIf { it.isNotEmpty() }?.let { Urls.normalize(it) ?: "https://duckduckgo.com/?q=" + URLEncoder.encode(it, "UTF-8") }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
-@SuppressLint("SetJavaScriptEnabled")
 @Composable
 fun BrowserScreen(startUrl: String?, onClose: () -> Unit, onAnalyzing: () -> Unit, vm: BrowserViewModel = hiltViewModel()) {
     var address by rememberSaveable { mutableStateOf(startUrl.orEmpty()) }
@@ -115,12 +111,36 @@ fun BrowserScreen(startUrl: String?, onClose: () -> Unit, onAnalyzing: () -> Uni
     val found: SnapshotStateMap<String, Map<String, String>> = remember { mutableStateMapOf() }
     var images by remember { mutableStateOf<List<ImageItem>>(emptyList()) }
     var sheet by remember { mutableStateOf(false) }
+    // Üstteki pencere. Giriş sayfaları açılır pencere kullanır; pencere kapanınca alttaki sayfa sürer.
     var web by remember { mutableStateOf<WebView?>(null) }
+    val windows = remember { mutableStateListOf<WebView>() }
+    var googleNotice by remember { mutableStateOf(false) }
     val focus = LocalFocusManager.current
 
     fun go(text: String) { MediaSniffer.address(text)?.let { web?.loadUrl(it); address = it }; focus.clearFocus() }
-    BackHandler { if (web?.canGoBack() == true) web?.goBack() else onClose() }
-    DisposableEffect(Unit) { onDispose { CookieManager.getInstance().flush(); web?.apply { stopLoading(); destroy() }; web = null } }
+    fun closeWindow(w: WebView) {
+        if (windows.size < 2 || !windows.remove(w)) return
+        (w.parent as? ViewGroup)?.removeView(w); w.stopLoading(); w.destroy()
+        val below = windows.last(); web = below
+        found.clear(); images = emptyList(); page = below.url.orEmpty(); address = page; title = below.title.orEmpty(); progress = 100
+        canBack = below.canGoBack(); canForward = below.canGoForward()
+    }
+    fun back() { val w = web; if (w?.canGoBack() == true) w.goBack() else if (w != null && windows.size > 1) closeWindow(w) else onClose() }
+    fun refuseGoogle(w: WebView) { googleNotice = true; w.post { if (windows.size > 1) closeWindow(w) else w.stopLoading() } }
+    fun open(host: FrameLayout): WebView = browserView(host.context, object : WindowEvents {
+        override fun isTop(w: WebView) = w === web
+        override fun progress(p: Int) { progress = p }
+        override fun title(t: String) { title = t }
+        override fun started(url: String) { found.clear(); images = emptyList(); page = url; address = url }
+        override fun visited(w: WebView, url: String?) { if (url != null) { page = url; address = url }; canBack = w.canGoBack(); canForward = w.canGoForward() }
+        override fun media(url: String, headers: Map<String, String>, exact: Boolean) { val u = MediaSniffer.whole(url); if (exact) found[u] = headers else found.putIfAbsent(u, headers) }
+        override fun download(url: String) { vm.analyze(url); onAnalyzing() }
+        override fun googleLogin(w: WebView) = refuseGoogle(w)
+        override fun window(): WebView? = if (windows.size >= MAX_WINDOWS) null else open(host)
+        override fun close(w: WebView) { w.post { closeWindow(w) } }
+    }).also { host.addView(it); windows += it; web = it }
+    BackHandler { back() }
+    DisposableEffect(Unit) { onDispose { CookieManager.getInstance().flush(); windows.forEach { it.stopLoading(); it.destroy() }; windows.clear(); web = null } }
 
     Column(Modifier.fillMaxSize().background(nova.bg)) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -137,43 +157,15 @@ fun BrowserScreen(startUrl: String?, onClose: () -> Unit, onAnalyzing: () -> Uni
         if (progress < 100) NovaProgress(progress / 100f, Modifier.height(3.dp))
         Box(Modifier.weight(1f).fillMaxWidth()) {
         AndroidView(modifier = Modifier.fillMaxSize(), factory = { context ->
-            WebView(context).apply {
-                // Verilmezse yüksekliği ekrana göre hesaplayan sayfalar boş görünür.
-                layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
-                settings.apply {
-                    javaScriptEnabled = true; domStorageEnabled = true; loadWithOverviewMode = true; useWideViewPort = true; builtInZoomControls = true; displayZoomControls = false
-                    allowFileAccess = false; allowContentAccess = false; mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW; safeBrowsingEnabled = true
-                }
-                CookieManager.getInstance().setAcceptCookie(true)
-                CookieManager.getInstance().setAcceptThirdPartyCookies(this, false)
-                webChromeClient = object : WebChromeClient() {
-                    override fun onProgressChanged(view: WebView, p: Int) { progress = p }
-                    override fun onReceivedTitle(view: WebView, t: String?) { title = t.orEmpty() }
-                }
-                webViewClient = object : WebViewClient() {
-                    override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean = request.url.scheme !in setOf("http", "https")
-                    override fun onPageStarted(view: WebView, url: String, icon: Bitmap?) { found.clear(); images = emptyList(); page = url; address = url }
-                    override fun doUpdateVisitedHistory(view: WebView, url: String, reload: Boolean) { page = url; address = url; canBack = view.canGoBack(); canForward = view.canGoForward() }
-                    override fun onPageFinished(view: WebView, url: String) { canBack = view.canGoBack(); canForward = view.canGoForward() }
-                    // Arka plan iş parçacığında çağrılır; yalnızca adrese bakar, isteği değiştirmez.
-                    override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
-                        val url = request.url.toString()
-                        if (MediaSniffer.isMedia(url)) { val h = MediaSniffer.headers(request.requestHeaders); view.post { found[MediaSniffer.whole(url)] = h } }
-                        return null
-                    }
-                }
-                setDownloadListener { url, _, _, _, _ -> if (Urls.isValid(url)) { vm.analyze(url); onAnalyzing() } }
-                PageHook.attach(this) { u, h -> found.putIfAbsent(MediaSniffer.whole(u), h) }
-                web = this
-                startUrl?.takeIf { it.isNotBlank() }?.let { loadUrl(it) }
-            }
+            FrameLayout(context).also { host -> open(host).let { w -> startUrl?.takeIf { it.isNotBlank() }?.let { w.loadUrl(it) } } }
         })
         if (page.isEmpty()) Box(Modifier.fillMaxSize().background(nova.bg).padding(32.dp), Alignment.Center) {
             Text(if (startUrl.isNullOrBlank()) "Yukarıya bir adres yaz. Videoyu sayfada başlatınca NOVA onu burada bulur." else "Sayfa açılıyor", style = MaterialTheme.typography.bodyMedium, color = nova.muted)
         }
         }
+        if (googleNotice) GoogleNotice { googleNotice = false }
         Row(Modifier.fillMaxWidth().background(nova.surface).padding(horizontal = 6.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconBtn(NovaIcons.Back, "Önceki sayfa", { web?.goBack() }, enabled = canBack)
+            IconBtn(NovaIcons.Back, "Önceki sayfa", { back() }, enabled = canBack || windows.size > 1)
             IconBtn(NovaIcons.Forward, "Sonraki sayfa", { web?.goForward() }, enabled = canForward)
             Spacer(Modifier.weight(1f))
             PrimaryButton(if (found.isEmpty()) "Medyayı bul" else "${found.size} video/ses bulundu", {
@@ -190,6 +182,16 @@ fun BrowserScreen(startUrl: String?, onClose: () -> Unit, onAnalyzing: () -> Uni
     }
     if (sheet) ModalBottomSheet({ sheet = false }, containerColor = nova.surface) {
         FoundSheet(found.keys.sortedBy { FileTypes.extOf(it) !in FileTypes.manifest }, images, { v, i -> sheet = false; vm.present(page, title, v.map { SniffedMedia(it, found[it].orEmpty()) }, i); onAnalyzing() }, { sheet = false; vm.analyze(page); onAnalyzing() })
+    }
+}
+
+@Composable
+fun GoogleNotice(onClose: () -> Unit) {
+    Column(Modifier.fillMaxWidth().background(nova.raised).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("Google ile giriş burada çalışmaz", style = MaterialTheme.typography.titleSmall, color = nova.text)
+        Text("Google, uygulama içi tarayıcılarda hesabıyla girişe izin vermiyor. Sitenin kendi kullanıcı adı veya e-posta ve şifresiyle gir.", style = MaterialTheme.typography.bodyMedium, color = nova.muted)
+        Text("Hesabını Google ile açtıysan şifren yoktur: sitedeki \"Şifremi unuttum\" bağlantısına Gmail adresini yazıp bir şifre belirle.", style = MaterialTheme.typography.bodyMedium, color = nova.muted)
+        GhostButton("Anladım", onClose, Modifier.fillMaxWidth())
     }
 }
 

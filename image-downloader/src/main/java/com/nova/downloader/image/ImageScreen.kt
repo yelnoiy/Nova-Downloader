@@ -122,7 +122,7 @@ fun ImageScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     LoginRow("Pixiv", "Kısıtlı eserler için") { onLogin("https://accounts.pixiv.net/login") }
                     LoginRow("DeviantArt", "Yetişkin işaretli eserler ve sanatçının indirmeye açtığı özgün dosyalar için") { onLogin("https://www.deviantart.com/users/login") }
-                    Text("Kendi hesabınla dahili tarayıcıda giriş yaparsın. Şifreni NOVA görmez ve saklamaz.", style = MaterialTheme.typography.bodySmall, color = nova.muted)
+                    Text("Sitenin kullanıcı adı ve şifresiyle dahili tarayıcıda giriş yap; Google ile giriş burada çalışmaz. Şifreni NOVA görmez ve saklamaz.", style = MaterialTheme.typography.bodySmall, color = nova.muted)
                 }
             }
         }

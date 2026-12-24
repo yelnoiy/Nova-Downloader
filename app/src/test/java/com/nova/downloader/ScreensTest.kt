@@ -80,6 +80,14 @@ class ScreensTest {
         rule.onNodeWithText("ZIP").performClick(); assertEquals(6 to true, zip)
     }
     @Test @Config(qualifiers = "w900dp-h700dp-mdpi") fun `gorsel tablet`() = show("gorsel-tablet") { ImageScreen(AnalysisState.Ready(gallery), Gallery(gallery), emptyList(), {}, {}, { _, _, _ -> }, { _, _ -> }, {}) }
+    @Test fun `google girisi uyarisi`() {
+        var closed = false
+        show("google-uyari") { com.nova.downloader.browser.GoogleNotice { closed = true } }
+        rule.onNodeWithText("Anladım").performClick(); assertTrue(closed)
+        val g = com.nova.downloader.browser.MediaSniffer::isGoogleLogin
+        for (u in listOf("https://accounts.google.com/o/oauth2/v2/auth?client_id=1", "https://accounts.google.com/gsi/select?x=1", "https://accounts.google.com/v3/signin/identifier?x")) assertTrue(u, g(u))
+        for (u in listOf("https://accounts.google.com/ServiceLogin?passive=true", "https://www.youtube.com/oauth", "https://accounts.google.com.kotu.net/o/oauth2/auth", "https://www.deviantart.com/users/login")) assertFalse(u, g(u))
+    }
     @Test fun `gorsel girisleri`() {
         val opened = mutableListOf<String>()
         show("gorsel-giris") { ImageScreen(AnalysisState.Idle, null, emptyList(), {}, {}, { _, _, _ -> }, { _, _ -> }, { opened += it }) }
