@@ -31,8 +31,10 @@ data class Quality(
     val sizeIsEstimate: Boolean = false,
     /** yt-dlp biçim seçicisi; doğrudan dosyada null. */
     val selector: String? = null,
-    /** Doğrudan dosya adresi; yt-dlp kullanılıyorsa null. */
-    val directUrl: String? = null
+    /** Doğrudan dosya ya da kalitenin kendi yayın listesi; tek adresten seçiliyorsa null. */
+    val directUrl: String? = null,
+    /** Yayının saniyedeki biti; boyutu süreyle hesaplamak için. */
+    val bitrate: Long? = null
 ) {
     val label: String get() = if (height > 0) "${height}p" else "Özgün"
 }

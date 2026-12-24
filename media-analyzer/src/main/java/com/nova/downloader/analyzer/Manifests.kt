@@ -7,7 +7,11 @@ import org.jsoup.Jsoup
 import org.jsoup.nodes.Element
 import org.jsoup.parser.Parser
 
-data class Manifest(val qualities: List<Quality>, val live: Boolean, val durationSec: Long?)
+/** Ana listedeki bir alt liste. [separateAudio]: sesi başka bir listede. */
+data class Variant(val uri: String, val bitrate: Long?, val separateAudio: Boolean)
+/** [init]: fMP4 başlığı; [key] ve [iv]: standart AES-128 kullanılıyorsa. */
+class Segment(val uri: String, val sec: Double, val offset: Long?, val length: Long?, val init: String?, val key: String?, val iv: ByteArray)
+data class Manifest(val qualities: List<Quality>, val live: Boolean, val durationSec: Long?, val variants: List<Variant> = emptyList(), val segments: List<Segment> = emptyList())
 
 /** HLS ve DASH listelerinden yalnızca gerçekten var olan kaliteleri çıkarır. DRM bulunursa hata verir. */
 object Manifests {
@@ -40,8 +44,37 @@ object Manifests {
             val rate = (a["AVERAGE-BANDWIDTH"] ?: a["BANDWIDTH"])?.toLongOrNull()
             quality(w, h, a["FRAME-RATE"]?.toDoubleOrNull(), a["CODECS"]?.split(',')?.firstOrNull { codecName(it) != null }, rate, null)
         }
-        return Manifest(best(list), live, duration.takeIf { it > 0 })
+        return Manifest(best(list), live, duration.takeIf { it > 0 }, variantList(lines), if (variants.isEmpty()) segments(lines) else emptyList())
     }
+
+    private fun variantList(lines: List<String>): List<Variant> = lines.mapIndexedNotNull { i, l ->
+        if (!l.startsWith("#EXT-X-STREAM-INF")) return@mapIndexedNotNull null
+        val uri = lines.drop(i + 1).firstOrNull { it.isNotEmpty() && !it.startsWith("#") } ?: return@mapIndexedNotNull null
+        val a = attributes(l)
+        val audio = a["AUDIO"]?.let { group -> lines.any { it.startsWith("#EXT-X-MEDIA") && attributes(it).let { m -> m["TYPE"] == "AUDIO" && m["GROUP-ID"] == group && m["URI"] != null } } } == true
+        Variant(uri, (a["AVERAGE-BANDWIDTH"] ?: a["BANDWIDTH"])?.toLongOrNull(), audio)
+    }
+
+    private fun segments(lines: List<String>): List<Segment> {
+        val out = ArrayList<Segment>()
+        var sec = 0.0; var init: String? = null; var key: String? = null; var iv: String? = null
+        var offset: Long? = null; var length: Long? = null; var next = 0L
+        var number = lines.firstOrNull { it.startsWith("#EXT-X-MEDIA-SEQUENCE:") }?.substringAfter(':')?.trim()?.toLongOrNull() ?: 0
+        for (l in lines) when {
+            l.startsWith("#EXTINF:") -> sec = l.substringAfter(':').substringBefore(',').toDoubleOrNull() ?: 0.0
+            l.startsWith("#EXT-X-MAP") -> init = attributes(l)["URI"]
+            l.startsWith("#EXT-X-KEY") -> attributes(l).let { a -> key = a["URI"].takeIf { a["METHOD"] == "AES-128" }; iv = a["IV"] }
+            l.startsWith("#EXT-X-BYTERANGE:") -> l.substringAfter(':').split('@').let { r -> length = r[0].trim().toLongOrNull(); offset = r.getOrNull(1)?.trim()?.toLongOrNull() ?: next; next = (offset ?: 0) + (length ?: 0) }
+            l.isEmpty() || l.startsWith("#") -> Unit
+            else -> { out += Segment(l, sec, offset, length, init, key, ivOf(iv, number)); number++; sec = 0.0; offset = null; length = null }
+        }
+        return out
+    }
+
+    /** Listede yazmıyorsa IV, parçanın sıra numarasıdır. */
+    private fun ivOf(hex: String?, number: Long): ByteArray =
+        hex?.lowercase()?.removePrefix("0x")?.takeIf { it.length == 32 && it.all { c -> c in "0123456789abcdef" } }?.chunked(2)?.map { it.toInt(16).toByte() }?.toByteArray()
+            ?: ByteArray(16) { i -> if (i < 8) 0 else (number shr (8 * (15 - i))).toByte() }
 
     fun dash(text: String): Manifest {
         val doc = Jsoup.parse(text, "", Parser.xmlParser())
@@ -61,14 +94,14 @@ object Manifests {
 
     private fun quality(w: Int, h: Int, fps: Double?, codec: String?, bitrate: Long?, duration: Long?) = Quality(
         height = minOf(w, h), width = w, fps = fps?.let { Math.round(it).toInt() }, codec = codec?.let(::codecName),
-        sizeBytes = if (bitrate != null && duration != null) bitrate / 8 * duration else null, sizeIsEstimate = true, selector = selector(h)
+        sizeBytes = if (bitrate != null && duration != null) bitrate / 8 * duration else null, sizeIsEstimate = true, selector = selector(h), bitrate = bitrate
     )
 
     fun selector(h: Int) = "bv*[height=$h][ext=mp4]+ba[ext=m4a]/bv*[height=$h]+ba/b[height=$h]/bv*[height=$h]"
 
     /** Aynı çözünürlükten en iyi tanımlı olanı bırakır, büyükten küçüğe sıralar. */
     fun best(all: List<Quality>): List<Quality> =
-        all.groupBy { it.height }.map { (_, q) -> q.maxWith(compareBy({ it.fps ?: 0 }, { it.sizeBytes ?: 0 })) }.sortedByDescending { it.height }
+        all.groupBy { it.height }.map { (_, q) -> q.maxWith(compareBy({ it.fps ?: 0 }, { it.bitrate ?: it.sizeBytes ?: 0 })) }.sortedByDescending { it.height }
 
     fun codecName(raw: String): String? = raw.trim().lowercase().let {
         when {

@@ -25,13 +25,13 @@ object Requests {
     fun video(m: MediaAnalysis, c: VideoChoice, s: NovaSettings): DownloadEntity {
         val title = if (m.videos.size > 1 && c.source.label.isNotBlank()) "${m.title} - ${c.source.label}".takeIf { c.source.label != m.title } ?: m.title else m.title
         val label = if (c.audio != null) "ses" else c.quality?.label?.takeIf { c.quality.height > 0 }
-        val template = if (label == null) s.videoTemplate.replace(Regex("[\\[(]?\\{kalite}[])]?"), "") else s.videoTemplate
+        val template = if (label == null) listOf("[{kalite}]", "({kalite})", "{kalite}").fold(s.videoTemplate) { t, part -> t.replace(part, "") } else s.videoTemplate
         val name = Names.apply(template, title, m.author, m.platform, label, c.source.playlistItem)
         val kind = when { c.audio != null || m.kind == MediaKind.AUDIO -> MediaKind.AUDIO; c.asMovie -> MediaKind.MOVIE; else -> MediaKind.VIDEO }
         // Doğrudan dosyadan ses çıkarmak dönüştürme gerektirir; bu iş yt-dlp + FFmpeg'e verilir.
         val direct = c.source.transport == Transport.HTTP && c.audio == null
         return DownloadEntity(
-            url = if (direct) c.quality?.directUrl ?: c.source.url else c.source.url, pageUrl = m.pageUrl, title = title, fileName = name,
+            url = c.quality?.directUrl?.takeIf { direct || c.source.transport == Transport.YTDLP } ?: c.source.url, pageUrl = m.pageUrl, title = title, fileName = name,
             folder = if (c.asMovie) Names.sanitize(m.title) else "", kind = kind, transport = if (direct) Transport.HTTP else Transport.YTDLP,
             thumbnail = m.thumbnail, platform = m.platform, quality = c.audio?.ext?.uppercase() ?: label, headers = headersToJson(c.source.headers),
             options = if (direct) "{}" else YtOptions(selector(c), c.container, c.audio, c.subtitles, c.autoSubtitles, c.subtitleFormat, c.source.playlistItem,

@@ -51,6 +51,21 @@ class PageFetcher @Inject constructor(private val client: OkHttpClient) {
         }
     }
 
+    /** Dosyanın [from] konumundan başlayan en çok [max] baytı. */
+    suspend fun bytes(url: String, max: Int, headers: Map<String, String> = emptyMap(), from: Long = 0): ByteArray {
+        val request = try {
+            Request.Builder().url(url).apply { headers.forEach { (k, v) -> header(k, v) } }.header("Range", "bytes=$from-${from + max - 1}").build()
+        } catch (e: IllegalArgumentException) { throw NovaException(ErrorKind.INVALID_URL, cause = e) }
+        try {
+            return client.newCall(request).runCancellable { r ->
+                if (!r.isSuccessful) throw Errors.fromHttp(r.code)
+                val s = r.body!!.source()
+                if (from > 0 && r.code != 206) s.skip(from)
+                s.request(max.toLong()); s.buffer.readByteArray(minOf(s.buffer.size, max.toLong()))
+            }
+        } catch (e: CancellationException) { throw e } catch (e: IOException) { currentCoroutineContext().ensureActive(); throw Errors.from(e) }
+    }
+
     suspend fun text(url: String, headers: Map<String, String> = emptyMap()): String =
         open(url, headers).text ?: throw NovaException(ErrorKind.UNSUPPORTED)
 
