@@ -182,7 +182,11 @@ data class SniffedMedia(val url: String, val headers: Map<String, String> = empt
 data class SniffedPage(val url: String, val title: String, val videos: List<SniffedMedia>)
 
 /** Sayfayı görünmeden gerçek bir tarayıcıda açar ve yüklediği videoları izler. Bir şey bulamazsa null döner. */
-interface PageSniffer { suspend fun sniff(url: String): SniffedPage? }
+interface PageSniffer {
+    suspend fun sniff(url: String): SniffedPage?
+    /** Sayfayı görünmeden açar; içeriği [ready] kabul edince HTML'ini verir, kabul etmezse null döner. */
+    suspend fun html(url: String, ready: (String) -> Boolean): String? = null
+}
 
 /** Ana ekran, video ve görsel bölümlerinin paylaştığı analiz oturumu. */
 @Singleton
@@ -256,6 +260,15 @@ class AnalysisSession @Inject constructor(private val analyzer: UniversalAnalyze
         if (target == Section.FILE) { origin.value = AnalysisState.Idle; _home.value = ready }
         else { origin.value = AnalysisState.Idle; states.getValue(target).value = ready }
         if (target != from) _route.value = target
+    }
+
+    /** Karışık içerikte fotoğraf ile video ekranı arasında geçer. */
+    fun switchTo(to: Section) {
+        val from = if (to == Section.IMAGE) Section.VIDEO else Section.IMAGE
+        val media = (states.getValue(from).value as? AnalysisState.Ready)?.media ?: return
+        states.getValue(to).value = AnalysisState.Ready(media.copy(kind = if (to == Section.IMAGE) MediaKind.GALLERY else MediaKind.VIDEO))
+        states.getValue(from).value = AnalysisState.Idle
+        _route.value = to
     }
 
     fun clear(section: Section?) { job?.cancel(); (section?.let { states.getValue(it) } ?: _home).value = AnalysisState.Idle }

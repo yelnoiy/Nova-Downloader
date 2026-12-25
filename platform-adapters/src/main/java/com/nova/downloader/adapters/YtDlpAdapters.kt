@@ -46,10 +46,10 @@ class VideoSiteAdapter(
     }
 
     companion object {
-        fun all(yt: YtDlp, cookies: CookieFile, infos: InfoCache, fetcher: PageFetcher) = listOf<PlatformAdapter>(
+        fun all(yt: YtDlp, cookies: CookieFile, infos: InfoCache, fetcher: PageFetcher, ig: InstagramReader) = listOf<PlatformAdapter>(
             VideoSiteAdapter("youtube", "YouTube", listOf("youtube.com", "youtu.be"), yt, cookies, infos),
             ArchiveAdapter(fetcher),
-            InstagramAdapter(fetcher, Section.VIDEO, VideoSiteAdapter("instagram-ytdlp", "Instagram", listOf("instagram.com"), yt, cookies, infos)),
+            InstagramAdapter(ig, Section.VIDEO, VideoSiteAdapter("instagram-ytdlp", "Instagram", listOf("instagram.com"), yt, cookies, infos)),
             VideoSiteAdapter("tiktok", "TikTok", listOf("tiktok.com"), yt, cookies, infos),
             VideoSiteAdapter("facebook", "Facebook", listOf("facebook.com", "fb.watch"), yt, cookies, infos, true, "https://m.facebook.com/login"),
             VideoSiteAdapter("x", "X / Twitter", listOf("x.com", "twitter.com"), yt, cookies, infos, false, "https://x.com/login"),

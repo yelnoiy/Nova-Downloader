@@ -47,6 +47,7 @@ class VideoViewModel @Inject constructor(private val session: AnalysisSession, p
     val state = session.state(Section.VIDEO)
     val platforms = session.platforms.filter { it.section == Section.VIDEO }
     fun analyze(url: String) = session.submit(url, Section.VIDEO)
+    fun images() = session.switchTo(Section.IMAGE)
     fun clear() = session.clear(Section.VIDEO)
     fun download(m: MediaAnalysis, c: VideoChoice, done: () -> Unit) = viewModelScope.launch { manager.enqueue(listOf(Requests.video(m, c, settings.settings.first()))); done() }
 }
@@ -54,16 +55,16 @@ class VideoViewModel @Inject constructor(private val session: AnalysisSession, p
 @Composable
 fun VideoRoute(onQueued: () -> Unit, onPreview: (MediaAnalysis, VideoSource) -> Unit, onLogin: (String) -> Unit, onBack: () -> Unit, vm: VideoViewModel = hiltViewModel()) {
     val state by vm.state.collectAsStateWithLifecycle()
-    VideoScreen(state, vm.platforms, vm::analyze, { vm.clear(); onBack() }, { m, c -> vm.download(m, c, onQueued) }, onPreview, onLogin)
+    VideoScreen(state, vm.platforms, vm::analyze, { vm.clear(); onBack() }, { m, c -> vm.download(m, c, onQueued) }, onPreview, onLogin, vm::images)
 }
 
 @Composable
 fun VideoScreen(
     state: AnalysisState, platforms: List<PlatformAdapter>, onAnalyze: (String) -> Unit, onClear: () -> Unit,
-    onDownload: (MediaAnalysis, VideoChoice) -> Unit, onPreview: (MediaAnalysis, VideoSource) -> Unit, onLogin: (String) -> Unit
+    onDownload: (MediaAnalysis, VideoChoice) -> Unit, onPreview: (MediaAnalysis, VideoSource) -> Unit, onLogin: (String) -> Unit, onImages: () -> Unit = {}
 ) {
     val media = (state as? AnalysisState.Ready)?.media
-    if (media != null) VideoResult(media, onClear, onDownload, onPreview) else {
+    if (media != null) VideoResult(media, onClear, onDownload, onPreview, onImages) else {
         var url by rememberSaveable { mutableStateOf("") }
         val context = LocalContext.current
         val loading = state is AnalysisState.Loading
@@ -85,7 +86,7 @@ fun VideoScreen(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun VideoResult(media: MediaAnalysis, onClear: () -> Unit, onDownload: (MediaAnalysis, VideoChoice) -> Unit, onPreview: (MediaAnalysis, VideoSource) -> Unit) {
+private fun VideoResult(media: MediaAnalysis, onClear: () -> Unit, onDownload: (MediaAnalysis, VideoChoice) -> Unit, onPreview: (MediaAnalysis, VideoSource) -> Unit, onImages: () -> Unit) {
     var sourceIndex by rememberSaveable(media.pageUrl) { mutableIntStateOf(0) }
     val source = media.videos[sourceIndex.coerceIn(media.videos.indices)]
     var quality by rememberSaveable(media.pageUrl, sourceIndex) { mutableIntStateOf(0) }
@@ -103,6 +104,7 @@ private fun VideoResult(media: MediaAnalysis, onClear: () -> Unit, onDownload: (
         LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             item { ScreenHeader("Kalite seç", onBack = onClear) }
             item { MediaCard(media, source) { onPreview(media, source) } }
+            if (media.images.isNotEmpty()) item { GhostButton("${media.images.size} görseli göster", onImages, Modifier.fillMaxWidth(), NovaIcons.Image) }
             if (source.live) item { Notice("Bu bir canlı yayın. Zembil yalnızca bitmiş yayınların kaydını indirir.", color = nova.warn) }
             if (media.videos.size > 1) item {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {

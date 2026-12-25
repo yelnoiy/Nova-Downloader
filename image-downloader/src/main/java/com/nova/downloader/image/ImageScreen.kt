@@ -76,6 +76,7 @@ class ImageViewModel @Inject constructor(private val session: AnalysisSession, p
     }
 
     fun analyze(url: String) = session.submit(url, Section.IMAGE)
+    fun videos() = session.switchTo(Section.VIDEO)
     fun clear() = session.clear(Section.IMAGE)
     fun download(m: MediaAnalysis, picked: List<Int>, zip: Boolean, done: () -> Unit) = viewModelScope.launch {
         val s = settings.settings.first()
@@ -95,15 +96,15 @@ fun Gallery.with(i: Int, item: ImageItem): Gallery {
 fun ImageRoute(onQueued: () -> Unit, onView: (MediaAnalysis, Int) -> Unit, onLogin: (String) -> Unit, onBack: () -> Unit, vm: ImageViewModel = hiltViewModel()) {
     val state by vm.state.collectAsStateWithLifecycle()
     val gallery by vm.gallery.collectAsStateWithLifecycle()
-    ImageScreen(state, gallery, vm.platforms, vm::analyze, { vm.clear(); onBack() }, { m, p, z -> vm.download(m, p, z, onQueued) }, onView, onLogin)
+    ImageScreen(state, gallery, vm.platforms, vm::analyze, { vm.clear(); onBack() }, { m, p, z -> vm.download(m, p, z, onQueued) }, onView, onLogin, vm::videos)
 }
 
 @Composable
 fun ImageScreen(
     state: AnalysisState, gallery: Gallery?, platforms: List<PlatformAdapter>, onAnalyze: (String) -> Unit, onClear: () -> Unit,
-    onDownload: (MediaAnalysis, List<Int>, Boolean) -> Unit, onView: (MediaAnalysis, Int) -> Unit, onLogin: (String) -> Unit
+    onDownload: (MediaAnalysis, List<Int>, Boolean) -> Unit, onView: (MediaAnalysis, Int) -> Unit, onLogin: (String) -> Unit, onVideos: () -> Unit = {}
 ) {
-    if (gallery != null && state is AnalysisState.Ready) return GalleryView(gallery, onClear, onDownload, onView)
+    if (gallery != null && state is AnalysisState.Ready) return GalleryView(gallery, onClear, onDownload, onView, onVideos)
     var url by rememberSaveable { mutableStateOf("") }
     val context = LocalContext.current
     val loading = state is AnalysisState.Loading
@@ -142,9 +143,9 @@ private fun LoginRow(site: String, why: String, onLogin: () -> Unit) {
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun GalleryView(g: Gallery, onClear: () -> Unit, onDownload: (MediaAnalysis, List<Int>, Boolean) -> Unit, onView: (MediaAnalysis, Int) -> Unit) {
+private fun GalleryView(g: Gallery, onClear: () -> Unit, onDownload: (MediaAnalysis, List<Int>, Boolean) -> Unit, onView: (MediaAnalysis, Int) -> Unit, onVideos: () -> Unit) {
     val m = g.media
-    var picked by rememberSaveable(m.pageUrl) { mutableStateOf(if (m.platform == "Pixiv" || m.images.size == 1) m.images.indices.toList() else emptyList()) }
+    var picked by rememberSaveable(m.pageUrl) { mutableStateOf(if (m.platform in setOf("Pixiv", "Instagram") || m.images.size == 1) m.images.indices.toList() else emptyList()) }
     var hideSmall by rememberSaveable(m.pageUrl) { mutableStateOf(true) }
     val shown = remember(g, hideSmall) {
         m.images.indices.filter { i -> i !in g.duplicates && !(hideSmall && m.images[i].let { (it.width ?: 999) < 200 || (it.height ?: 999) < 200 }) }
@@ -160,6 +161,7 @@ private fun GalleryView(g: Gallery, onClear: () -> Unit, onDownload: (MediaAnaly
                         val hidden = g.duplicates.size.takeIf { it > 0 }?.let { "$it yinelenen gizlendi" }
                         Text(listOfNotNull(m.platform, m.author, "${shown.size} görsel", hidden).joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = nova.muted)
                     }
+                    if (m.videos.isNotEmpty()) GhostButton("${m.videos.size} videoyu göster", onVideos, Modifier.fillMaxWidth(), NovaIcons.Video)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         val all = shown.isNotEmpty() && chosen.size == shown.size
                         Pill(if (all) "Seçimi kaldır" else "Tümünü seç", all, { picked = if (all) emptyList() else shown }, icon = NovaIcons.Check)

@@ -7,18 +7,51 @@ import org.json.JSONTokener
 import org.jsoup.Jsoup
 
 data class InstagramItem(val video: String?, val image: String?, val width: Int?, val height: Int?, val isVideo: Boolean)
-data class InstagramPost(val author: String?, val caption: String?, val items: List<InstagramItem>) {
+data class InstagramPost(val author: String?, val caption: String?, val items: List<InstagramItem>, /** Çoklu gönderinin yalnızca ilk öğesi okunabildiyse true. */ val partial: Boolean = false) {
     /** Sayfa videonun yalnızca kapak görselini verdiyse gönderi eksiktir. */
-    val complete get() = items.isNotEmpty() && items.none { it.isVideo && it.video == null }
+    val complete get() = !partial && items.isNotEmpty() && items.none { it.isVideo && it.video == null }
 }
 
-/** Instagram'ın başka sitelere gömülmek üzere herkese, oturumsuz sunduğu gönderi sayfasını okur. */
+/** Instagram'ın gömme sayfasını ve gönderinin kendi sayfasını okur; ikisi de herkese açık gönderilerde oturum istemez. */
 object InstagramEmbed {
     private val CODE = Regex("instagram\\.com/(?:[\\w.]+/)?(?:p|reels?|tv)/([\\w-]+)")
-    fun code(url: String): String? = CODE.find(url)?.groupValues?.get(1)?.takeIf { it != "audio" }
+    /** "Paylaş" bağlantısındaki kod gönderinin kodu değildir; asıl adrese yönlendirir. */
+    fun isShareLink(url: String) = "instagram.com/share/" in url
+    fun code(url: String): String? = if (isShareLink(url)) null else CODE.find(url)?.groupValues?.get(1)?.takeIf { it != "audio" }
+    private val SHRUNK = Regex("[_=][sp]\\d+x\\d+")
     fun isVideoLink(url: String) = Regex("/(reels?|tv)/").containsMatchIn(url)
 
-    fun parse(html: String): InstagramPost? = fromJson(html) ?: fromMarkup(html)
+    /** [code] verilirse gönderinin kendi sayfasında yalnızca o gönderi aranır; sayfada başka gönderiler de bulunur. */
+    fun parse(html: String, code: String? = null): InstagramPost? = fromJson(html) ?: fromMarkup(html) ?: fromPage(html, code)
+
+    private fun fromPage(html: String, code: String?): InstagramPost? {
+        if ("image_versions2" !in html) return null
+        return Jsoup.parse(html).select("script[type=application/json]").asSequence().map { it.data() }.filter { "image_versions2" in it && (code == null || code in it) }
+            .firstNotNullOfOrNull { t -> read(t)?.let { media(it, code, 0) } }?.let { m ->
+                val children = m.optJSONArray("carousel_media")?.let { a -> List(a.length()) { a.optJSONObject(it) }.filterNotNull() }.orEmpty()
+                InstagramPost(m.optJSONObject("user")?.text("username"), m.optJSONObject("caption")?.text("text"), children.ifEmpty { listOf(m) }.mapNotNull(::pageItem)).takeIf { it.items.isNotEmpty() }
+            }
+    }
+
+    private fun media(o: Any?, code: String?, depth: Int): JSONObject? {
+        if (depth > 40) return null
+        if (o is JSONArray) return (0 until o.length()).firstNotNullOfOrNull { media(o.opt(it), code, depth + 1) }
+        if (o !is JSONObject) return null
+        if (o.has("image_versions2") && o.text("code").let { it != null && (code == null || it == code) }) return o
+        return o.keys().asSequence().firstNotNullOfOrNull { media(o.opt(it), code, depth + 1) }
+    }
+
+    private fun pageItem(n: JSONObject): InstagramItem? {
+        fun list(a: JSONArray?) = a?.let { List(it.length()) { i -> it.optJSONObject(i) }.filterNotNull() }.orEmpty().filter { it.text("url") != null }
+        val images = list(n.optJSONObject("image_versions2")?.optJSONArray("candidates"))
+        // Boyut yazmıyorsa adresinde küçültme işareti (s640x640) bulunmayan ilk görsel özgün boydur.
+        val image = images.filter { it.optInt("width") > 0 }.maxByOrNull { it.optInt("width") } ?: images.firstOrNull { !SHRUNK.containsMatchIn(it.text("url")!!) } ?: images.firstOrNull()
+        val videos = list(n.optJSONArray("video_versions"))
+        val video = videos.maxByOrNull { it.optInt("width") }?.text("url")
+        if (image == null && video == null) return null
+        val w = n.optInt("original_width").takeIf { it > 0 }; val h = n.optInt("original_height").takeIf { it > 0 }
+        return InstagramItem(video, image?.text("url"), w, h, video != null || n.optInt("media_type") == 2 || n.has("video_dash_manifest") && !n.isNull("video_dash_manifest"))
+    }
 
     private fun fromJson(html: String): InstagramPost? {
         for (mark in listOf("\"contextJSON\":", "__additionalDataLoaded(")) {
@@ -69,7 +102,7 @@ object InstagramEmbed {
         val video = doc.selectFirst("video[src^=http]")?.attr("src")
         if (image == null && video == null) return null
         val type = doc.selectFirst("[data-media-type]")?.attr("data-media-type").orEmpty()
-        return InstagramPost(doc.selectFirst(".UsernameText")?.text(), null, listOf(InstagramItem(video, image, null, null, video != null || type == "GraphVideo")))
+        return InstagramPost(doc.selectFirst(".UsernameText")?.text(), null, listOf(InstagramItem(video, image, null, null, video != null || type == "GraphVideo")), partial = type == "GraphSidecar")
     }
 
     private fun JSONObject.text(k: String): String? = if (isNull(k)) null else optString(k).takeIf { it.isNotBlank() }

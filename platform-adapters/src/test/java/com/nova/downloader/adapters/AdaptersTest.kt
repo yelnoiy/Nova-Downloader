@@ -139,9 +139,51 @@ class AdaptersTest {
         override suspend fun analyze(url: String) = block()
     }
 
+    private fun insta(section: Section, fb: PlatformAdapter? = null, sniffer: com.nova.downloader.analyzer.PageSniffer? = null) = InstagramAdapter(InstagramReader(f, sniffer, base), section, fb)
+    private fun shown(opened: MutableList<String>, html: (String) -> String?) = object : com.nova.downloader.analyzer.PageSniffer {
+        override suspend fun sniff(url: String) = null
+        override suspend fun html(url: String, ready: (String) -> Boolean): String? { opened += url.removePrefix(base); return html(url)?.takeIf(ready) }
+    }
+
+    @Test fun `instagram bos kabuk yollarsa sayfa tarayicida okunur`() = runBlocking {
+        pages["/p/F/embed/captioned/"] = "<html><title>Instagram</title><script>kabuk</script></html>"
+        val opened = mutableListOf<String>()
+        val m = insta(Section.VIDEO, fallback { fail("yt-dlp gerekmemeli"); null }, shown(opened) { """<img class="EmbeddedMediaImage" src="https://c/b.jpg"><span class="UsernameText">biri</span>""" }).analyze("https://www.instagram.com/p/F/?img_index=1")!!
+        assertEquals("https://c/b.jpg", m.images.single().url); assertEquals(MediaKind.IMAGE, m.kind); assertEquals(listOf("/p/F/embed/captioned/"), opened)
+    }
+
+    @Test fun `gomme istegi uygulama adiyla ve oturumsuz gider`() = runBlocking {
+        pages["/p/F/embed/captioned/"] = """<div data-media-type="GraphImage"><img class="EmbeddedMediaImage" src="https://c/b.jpg"></div>"""
+        insta(Section.IMAGE).analyze("https://www.instagram.com/p/F/")
+        assertEquals("Zembil", seen.single().getHeader("User-Agent")); assertEquals("", seen.single().getHeader("Cookie").orEmpty())
+    }
+
+    @Test fun `coklu gonderinin yalniz ilk fotografi tamam sayilmaz`() = runBlocking {
+        pages["/p/S/embed/captioned/"] = """<div data-media-type="GraphSidecar"><img class="EmbeddedMediaImage" src="https://c/1.jpg"></div>"""
+        try { insta(Section.IMAGE).analyze("https://www.instagram.com/p/S/"); fail() } catch (e: NovaException) { assertEquals(ErrorKind.BLOCKED, e.kind) }
+    }
+
+    @Test fun `gommeye kapali gonderi kendi sayfasindan okunur`() = runBlocking {
+        fun pic(n: String) = """"image_versions2":{"candidates":[{"url":"https://c/$n-s.jpg?stp=dst-jpg_e35_s480x480_tt6"},{"url":"https://c/$n.jpg?stp=dst-jpg_e35_tt6"}]},"original_width":1080,"original_height":1350"""
+        val page = """<script type="application/json">{"require":[[{"baska":{"code":"X",${pic("x")}}},{"data":{"code":"G","user":{"username":"biri"},"caption":{"text":"Tatil"},${pic("kapak")},"carousel_media":[{${pic("1")}},{"code":null,${pic("2")}},{${pic("k")},"video_versions":[{"type":101,"url":"https://c/v.mp4"}]}]}}]]}</script>"""
+        val opened = mutableListOf<String>()
+        val m = insta(Section.IMAGE, null, shown(opened) { if ("embed" in it) "<html></html>" else page }).analyze("https://www.instagram.com/biri/p/G/")!!
+        assertEquals(listOf("https://c/1.jpg?stp=dst-jpg_e35_tt6", "https://c/2.jpg?stp=dst-jpg_e35_tt6"), m.images.map { it.url }); assertEquals(1080, m.images[0].width)
+        assertEquals("https://c/v.mp4", m.videos.single().url); assertEquals("Tatil", m.title); assertEquals("biri", m.author)
+        assertEquals(listOf("/p/G/embed/captioned/", "/p/G/"), opened)
+    }
+
+    @Test fun `bulunamayan gonderi ikinci adaptorde yeniden acilmaz`() = runBlocking {
+        val opened = mutableListOf<String>(); val reader = InstagramReader(f, shown(opened) { null }, base)
+        for (s in listOf(Section.VIDEO, Section.IMAGE)) try { InstagramAdapter(reader, s).analyze("https://www.instagram.com/p/Y/"); fail() } catch (e: NovaException) { assertEquals(ErrorKind.BLOCKED, e.kind) }
+        assertEquals(2, opened.size)
+        try { InstagramAdapter(reader, Section.VIDEO).analyze("https://www.instagram.com/p/Y/"); fail() } catch (e: NovaException) { }
+        assertEquals(4, opened.size)
+    }
+
     @Test fun `instagram herkese acik video girissiz`() = runBlocking {
         pages["/p/Ab-1/embed/captioned/"] = embed("""{"is_video":true,"video_url":"https://c/v.mp4?a=1&b=2","display_url":"https://c/k.jpg","dimensions":{"width":1080,"height":1920},"owner":{"username":"biri"},"edge_media_to_caption":{"edges":[{"node":{"text":"Güzel gün\nikinci"}}]}}""")
-        val a = InstagramAdapter(f, Section.VIDEO, fallback { fail("yt-dlp gerekmemeli"); null }, base)
+        val a = insta(Section.VIDEO, fallback { fail("yt-dlp gerekmemeli"); null })
         for (u in listOf("https://www.instagram.com/reel/Ab-1/?igsh=x", "https://www.instagram.com/biri/reel/Ab-1/", "https://www.instagram.com/p/Ab-1/")) {
             val m = a.analyze(u)!!
             assertEquals(MediaKind.VIDEO, m.kind); assertEquals("Güzel gün", m.title); assertEquals("biri", m.author)
@@ -153,19 +195,19 @@ class AdaptersTest {
     @Test fun `instagram karisik gonderi ve tek fotograf`() = runBlocking {
         pages["/p/C/embed/captioned/"] = embed("""{"edge_sidecar_to_children":{"edges":[{"node":{"is_video":false,"display_url":"https://c/1.jpg","display_resources":[{"src":"https://c/1b.jpg","config_width":1080},{"src":"https://c/1s.jpg","config_width":640}]}},{"node":{"is_video":true,"video_url":"https://c/2.mp4"}}]}}""")
         pages["/p/F/embed/captioned/"] = """<div data-media-type="GraphImage"><img class="EmbeddedMediaImage" src="https://c/s.jpg" srcset="https://c/s.jpg 640w, https://c/b.jpg 1080w"></div><span class="UsernameText">biri</span>"""
-        val m = InstagramAdapter(f, Section.VIDEO, null, base).analyze("https://www.instagram.com/p/C/")!!
+        val m = insta(Section.VIDEO, null).analyze("https://www.instagram.com/p/C/")!!
         assertEquals(listOf("https://c/1b.jpg"), m.images.map { it.url }); assertEquals(1, m.videos.size); assertEquals(MediaKind.VIDEO, m.kind)
-        assertEquals(MediaKind.IMAGE, InstagramAdapter(f, Section.IMAGE, null, base).analyze("https://www.instagram.com/p/C/")!!.kind)
-        assertEquals("https://c/b.jpg", InstagramAdapter(f, Section.VIDEO, null, base).analyze("https://www.instagram.com/p/F/")!!.images.single().url)
+        assertEquals(MediaKind.IMAGE, insta(Section.IMAGE, null).analyze("https://www.instagram.com/p/C/")!!.kind)
+        assertEquals("https://c/b.jpg", insta(Section.VIDEO, null).analyze("https://www.instagram.com/p/F/")!!.images.single().url)
     }
 
     @Test fun `instagram vermezse kapak gorseli video sayilmaz`() = runBlocking {
         pages["/p/K/embed/captioned/"] = """<div data-media-type="GraphVideo"><img class="EmbeddedMediaImage" src="https://c/kapak.jpg"></div>"""
-        val a = InstagramAdapter(f, Section.VIDEO, fallback { throw NovaException(ErrorKind.LOGIN_REQUIRED) }, base)
+        val a = insta(Section.VIDEO, fallback { throw NovaException(ErrorKind.LOGIN_REQUIRED) })
         for (u in listOf("https://www.instagram.com/p/K/", "https://www.instagram.com/reel/yok/"))
             try { a.analyze(u); fail() } catch (e: NovaException) { assertEquals(ErrorKind.BLOCKED, e.kind) }
         val ok = MediaAnalysis("u", MediaKind.VIDEO, "t", "Instagram")
-        assertSame(ok, InstagramAdapter(f, Section.VIDEO, fallback { ok }, base).analyze("https://www.instagram.com/reel/yok/"))
+        assertSame(ok, insta(Section.VIDEO, fallback { ok }).analyze("https://www.instagram.com/reel/yok/"))
     }
 
     @Test fun `drm ve bos yanit`() {

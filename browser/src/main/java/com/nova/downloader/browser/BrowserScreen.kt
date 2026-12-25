@@ -89,7 +89,13 @@ object MediaSniffer {
     fun headers(sent: Map<String, String>?): Map<String, String> = sent.orEmpty().filterKeys { it.equals("Referer", true) || it.equals("Origin", true) || it.equals("User-Agent", true) }
     /** Sayfanın o anki hâlinde (betikler çalıştıktan sonra) yazılı olan video adresleri. */
     fun inPage(html: String, page: String): List<String> = HtmlParser.parse(html, page).let { h -> h.videos.map { it.url } + h.manifests } +
-        (if (Urls.hostIs(page, "instagram.com")) InstagramEmbed.parse(html) else null)?.items.orEmpty().mapNotNull { it.video }
+        (if (Urls.hostIs(page, "instagram.com")) InstagramEmbed.parse(html, InstagramEmbed.code(page)) else null)?.items.orEmpty().mapNotNull { it.video }
+    /** Instagram'da gönderinin tam boy fotoğrafları, diğer sitelerde sayfadaki görseller. */
+    fun images(html: String, page: String): List<ImageItem> {
+        val post = if (Urls.hostIs(page, "instagram.com")) InstagramEmbed.code(page)?.let { InstagramEmbed.parse(html, it) } else null
+        return post?.items.orEmpty().filter { !it.isVideo }.mapNotNull { p -> p.image?.let { ImageItem(it, width = p.width, height = p.height, headers = mapOf("Referer" to "https://www.instagram.com/")) } }
+            .ifEmpty { HtmlParser.parse(html, page).images }
+    }
     /** Bazı oynatıcılar dosyayı adreste aralık vererek parça parça ister; aralık atılınca tam dosya kalır. */
     fun whole(url: String): String = if ("bytestart=" !in url) url else url.replace(Regex("[?&](bytestart|byteend)=\\d*"), "").let { if ('?' in it) it else it.replaceFirst('&', '?') }
     /** Google, uygulama içi tarayıcılarda (WebView) hesabıyla girişe izin vermez; bu sayfalar açılırsa giriş hiç tamamlanmaz. */
@@ -172,7 +178,7 @@ fun BrowserScreen(startUrl: String?, onClose: () -> Unit, onAnalyzing: () -> Uni
                 w.evaluateJavascript("document.documentElement.outerHTML") { raw ->
                     val html = runCatching { JSONTokener(raw).nextValue() as? String }.getOrNull()
                     if (html != null && Urls.isValid(page)) {
-                        MediaSniffer.inPage(html, page).forEach { u -> found.putIfAbsent(MediaSniffer.whole(u), emptyMap()) }; images = HtmlParser.parse(html, page).images
+                        MediaSniffer.inPage(html, page).forEach { u -> found.putIfAbsent(MediaSniffer.whole(u), emptyMap()) }; images = MediaSniffer.images(html, page)
                     }
                     sheet = true
                 }

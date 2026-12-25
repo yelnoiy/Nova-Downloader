@@ -119,6 +119,17 @@ class AnalyzerTest {
         s.submit(url("/yok"), Section.VIDEO); assertEquals(ErrorKind.NOT_FOUND, (s.await(Section.VIDEO) as AnalysisState.Failed).error.kind)
     }
 
+    @Test fun `karisik icerikte ekran degistirilir`() {
+        val mixed = object : PlatformAdapter {
+            override val id = "k"; override val displayName = "k"; override val section = Section.VIDEO; override val priority = 50
+            override fun matches(url: String) = true
+            override suspend fun analyze(url: String) = MediaAnalysis(url, MediaKind.VIDEO, "t", "k", videos = listOf(VideoSource("1", "https://c/v.mp4", "v", Transport.HTTP, emptyList())), images = listOf(ImageItem("https://c/1.jpg")))
+        }
+        val s = AnalysisSession(UniversalAnalyzer(PageFetcher(OkHttpClient()), setOf(mixed)), object : PageSniffer { override suspend fun sniff(url: String) = null })
+        s.submit("https://k.example/1", Section.VIDEO); s.await(Section.VIDEO); s.switchTo(Section.IMAGE)
+        assertEquals(Section.IMAGE, s.route.value); assertEquals(MediaKind.GALLERY, (s.state(Section.IMAGE).value as AnalysisState.Ready).media.kind); assertTrue(s.state(Section.VIDEO).value is AnalysisState.Idle)
+    }
+
     @Test fun `oynatici ayarindaki goreli kaliteler`() = runBlocking {
         html("/v", """<title>V</title><script>jw({"sources":[{"file":"\/b\/1.mp4","type":"mp4","height":"1080"},{"file":"/b/2.mp4","label":"480p"}]})</script>""")
         for (p in listOf("/b/1.mp4", "/b/2.mp4")) pages[p] = MockResponse().setHeader("Content-Type", "video/mp4").setBody("x")

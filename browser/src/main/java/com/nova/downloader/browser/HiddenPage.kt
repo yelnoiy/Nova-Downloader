@@ -64,17 +64,60 @@ class HiddenPage @Inject constructor(@ApplicationContext private val context: Co
             withTimeoutOrNull(PLAYER_MS) { while (found.isEmpty()) delay(200) }
             // Ana liste ile alt listeler peş peşe gelir; hepsi görülsün diye kısa süre beklenir.
             if (found.isNotEmpty()) delay(SETTLE_MS)
-            val html = CompletableDeferred<String?>()
-            web.evaluateJavascript("document.documentElement.outerHTML") { raw -> html.complete(raw?.let { runCatching { JSONTokener(it).nextValue() as? String }.getOrNull() }) }
             val page = web.url?.takeIf { Urls.isValid(it) } ?: url
-            withTimeoutOrNull(3_000) { html.await() }?.let { h -> MediaSniffer.inPage(h, page).forEach { found.putIfAbsent(MediaSniffer.whole(it), emptyMap()) } }
+            withTimeoutOrNull(3_000) { source(web) }?.let { h -> MediaSniffer.inPage(h, page).forEach { found.putIfAbsent(MediaSniffer.whole(it), emptyMap()) } }
             SniffedPage(page, web.title.orEmpty(), found.map { SniffedMedia(it.key, it.value) }).takeIf { it.videos.isNotEmpty() }
         } finally {
             web.stopLoading(); web.destroy()
         }
     }
 
+    @SuppressLint("SetJavaScriptEnabled")
+    override suspend fun html(url: String, ready: (String) -> Boolean): String? = withContext(Dispatchers.Main) {
+        val web = try { WebView(context) } catch (e: RuntimeException) { return@withContext null }
+        var finished = false
+        try {
+            web.settings.apply {
+                javaScriptEnabled = true; domStorageEnabled = true; allowFileAccess = false; allowContentAccess = false
+                mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW; safeBrowsingEnabled = true
+                // Yalnızca adresler okunur; görsellerin kendisi boşuna inmesin.
+                blockNetworkImage = true
+            }
+            web.webViewClient = object : WebViewClient() {
+                override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean =
+                    request.url.scheme !in setOf("http", "https") || request.isForMainFrame && !request.isRedirect && Urls.host(request.url.toString()) != Urls.host(url)
+                override fun onPageFinished(view: WebView, u: String) { finished = true }
+            }
+            web.measure(View.MeasureSpec.makeMeasureSpec(1080, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(1920, View.MeasureSpec.EXACTLY))
+            web.layout(0, 0, 1080, 1920)
+            web.onResume()
+            web.loadUrl(url)
+            withTimeoutOrNull(LOAD_MS) {
+                // Sayfa yüklendikten sonra betiklere içeriği yazması için kısa bir süre daha tanınır.
+                var left = AFTER_LOAD
+                while (left > 0) {
+                    delay(POLL_MS)
+                    if (finished) left--
+                    val text = source(web) ?: continue
+                    if (withContext(Dispatchers.Default) { ready(text) }) return@withTimeoutOrNull text
+                }
+                null
+            }
+        } finally {
+            web.stopLoading(); web.destroy()
+        }
+    }
+
+    private suspend fun source(web: WebView): String? {
+        val raw = CompletableDeferred<String?>()
+        web.evaluateJavascript("document.documentElement.outerHTML") { raw.complete(it) }
+        val text = raw.await() ?: return null
+        return withContext(Dispatchers.Default) { runCatching { JSONTokener(text).nextValue() as? String }.getOrNull() }
+    }
+
     private companion object {
+        const val POLL_MS = 500L
+        const val AFTER_LOAD = 8
         const val LOAD_MS = 20_000L
         const val PLAYER_MS = 7_000L
         const val SETTLE_MS = 1_500L

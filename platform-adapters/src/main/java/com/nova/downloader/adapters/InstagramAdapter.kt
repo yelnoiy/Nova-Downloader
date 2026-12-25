@@ -2,7 +2,6 @@ package com.nova.downloader.adapters
 
 import com.nova.downloader.analyzer.InstagramEmbed
 import com.nova.downloader.analyzer.InstagramPost
-import com.nova.downloader.analyzer.PageFetcher
 import com.nova.downloader.core.ErrorKind
 import com.nova.downloader.core.ImageItem
 import com.nova.downloader.core.MediaAnalysis
@@ -16,34 +15,24 @@ import com.nova.downloader.core.Transport
 import com.nova.downloader.core.Urls
 import com.nova.downloader.core.VideoSource
 
-/**
- * Önce herkese açık gömme sayfasını okur; giriş gerekmez ve yt-dlp'yi beklemez.
- * Olmazsa [fallback] (yt-dlp) denenir. Site ikisini de geri çevirirse bunun giriş zorunluluğu olduğu iddia edilmez.
- */
+/** Herkese açık gönderiyi [reader] ile okur; giriş gerekmez. Olmazsa [fallback] (yt-dlp) denenir. Site hepsini geri çevirirse bunun giriş zorunluluğu olduğu iddia edilmez. */
 class InstagramAdapter(
-    private val fetcher: PageFetcher, override val section: Section, private val fallback: PlatformAdapter? = null, private val base: String = "https://www.instagram.com"
+    private val reader: InstagramReader, override val section: Section, private val fallback: PlatformAdapter? = null
 ) : PlatformAdapter {
     override val id = if (section == Section.VIDEO) "instagram-video" else "instagram"
     override val displayName = "Instagram"
     override val priority = if (section == Section.VIDEO) 50 else 45
     override val loginUrl = "https://www.instagram.com/accounts/login/"
     override fun matches(url: String) = Urls.hostIs(url, "instagram.com")
-    override fun browserUrl(url: String) = InstagramEmbed.code(url)?.let { embed("https://www.instagram.com", it) } ?: url
-
-    private fun embed(host: String, code: String) = "$host/p/$code/embed/captioned/"
+    override fun browserUrl(url: String) = InstagramEmbed.code(url)?.let { "https://www.instagram.com/p/$it/embed/captioned/" } ?: url
 
     override suspend fun analyze(url: String): MediaAnalysis? {
-        val code = InstagramEmbed.code(url)
-        var post: InstagramPost? = null
-        var failure: NovaException? = null
-        if (code != null) try { post = InstagramEmbed.parse(fetcher.text(embed(base, code))) } catch (e: NovaException) { failure = e }
-        post?.takeIf { it.complete && !(InstagramEmbed.isVideoLink(url) && it.items.none { i -> i.isVideo }) }?.let { return result(url, code!!, it) }
-        if (failure?.kind in setOf(ErrorKind.NETWORK, ErrorKind.TIMEOUT, ErrorKind.RATE_LIMITED)) throw failure!!
+        reader.read(url)?.let { (code, post) -> return result(url, code, post) }
         try { fallback?.analyze(url)?.let { return it } } catch (e: NovaException) {
             throw if (e.kind in setOf(ErrorKind.NETWORK, ErrorKind.TIMEOUT, ErrorKind.RATE_LIMITED, ErrorKind.DRM)) e else NovaException(ErrorKind.BLOCKED, e.detail, cause = e)
         }
-        if (code == null) return null
-        throw NovaException(ErrorKind.BLOCKED, cause = failure)
+        if (InstagramEmbed.code(url) == null && !InstagramEmbed.isShareLink(url)) return null
+        throw NovaException(ErrorKind.BLOCKED)
     }
 
     private fun result(url: String, code: String, post: InstagramPost): MediaAnalysis {
