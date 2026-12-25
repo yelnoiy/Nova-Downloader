@@ -92,10 +92,11 @@ object HtmlParser {
     }
 
     /** "a.jpg 320w, b.jpg 1280w" içinden en büyüğü. */
-    internal fun largest(srcset: String): Pair<String, Double>? = srcset.split(Regex(",\\s+|,(?=https?:)")).mapNotNull { part ->
+    internal fun largest(srcset: String): Pair<String, Double>? = candidates(srcset).maxByOrNull { it.second }
+    internal fun candidates(srcset: String): List<Pair<String, Double>> = srcset.split(Regex(",\\s+|,(?=https?:)")).mapNotNull { part ->
         val p = part.trim().split(Regex("\\s+"))
         if (p[0].isEmpty() || p[0].startsWith("data:")) null else p[0] to (p.getOrNull(1)?.dropLast(1)?.toDoubleOrNull() ?: 1.0)
-    }.maxByOrNull { it.second }
+    }
 
     private fun meta(doc: Document, key: String): String? =
         doc.select("meta[property=$key], meta[name=$key]").firstOrNull()?.attr("content")?.trim()?.takeIf { it.isNotEmpty() }

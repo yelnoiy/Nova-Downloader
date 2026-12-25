@@ -43,6 +43,12 @@ data class LiveProgress(
     val etaSec: Long? get() = if (bytes == null && total > 0 && speed > 0) (total - done).coerceAtLeast(0) / speed else null
 }
 
+/** Son istenen indirmelerin özeti: ekranda "3/5 iniyor", bitince "5 dosya indirildi" olarak görünür. */
+data class Tray(val pending: Set<Long>, val done: Int = 0, val failed: Int = 0, val name: String = "") {
+    val total get() = pending.size + done + failed
+    val finished get() = pending.isEmpty()
+}
+
 /** Kuyruğu arka planda çalıştıracak mekanizma (WorkManager). */
 interface QueueLauncher { fun launch() }
 
@@ -82,9 +88,18 @@ class DownloadManager @Inject constructor(
     private val _live = MutableStateFlow<Map<Long, LiveProgress>>(emptyMap())
     val live: StateFlow<Map<Long, LiveProgress>> = _live
 
+    private val _tray = MutableStateFlow<Tray?>(null)
+    val tray: StateFlow<Tray?> = _tray
+    /** Bitmiş özet ekranda yeterince kaldı. */
+    fun dismissTray(seen: Tray) { _tray.compareAndSet(seen, null) }
+    private fun settle(id: Long, change: (Tray) -> Tray = { it }) = _tray.update { t ->
+        if (t == null || id !in t.pending) t else change(t.copy(pending = t.pending - id)).takeIf { it.total > 0 }
+    }
+
     suspend fun enqueue(items: List<DownloadEntity>) {
         if (items.isEmpty()) return
-        dao.insert(items)
+        val ids = dao.insert(items)
+        _tray.update { t -> if (t == null || t.finished) Tray(ids.toSet()) else t.copy(pending = t.pending + ids) }
         kick()
     }
 
@@ -95,6 +110,7 @@ class DownloadManager @Inject constructor(
         // Önce durum yazılır; iptal edilen görev kendini yeniden kuyruğa koymaz.
         dao.setStatus(id, DownloadStatus.PAUSED)
         jobs[id]?.cancelAndJoin()
+        settle(id)
         signal.trySend(Unit)
     }
 
@@ -103,6 +119,7 @@ class DownloadManager @Inject constructor(
     suspend fun pauseAll() {
         dao.moveAll(listOf(DownloadStatus.QUEUED, DownloadStatus.RUNNING, DownloadStatus.PROCESSING), DownloadStatus.PAUSED)
         jobs.values.toList().forEach { it.cancelAndJoin() }
+        _tray.value?.pending?.forEach { settle(it) }
         signal.trySend(Unit)
     }
 
@@ -113,6 +130,7 @@ class DownloadManager @Inject constructor(
         dao.setStatus(id, DownloadStatus.PAUSED)
         jobs[id]?.cancelAndJoin()
         dao.delete(listOf(id))
+        settle(id)
         withContext(Dispatchers.IO) { dirs.of(id).deleteRecursively() }
         signal.trySend(Unit)
     }
@@ -159,8 +177,9 @@ class DownloadManager @Inject constructor(
                 }
                 while (true) {
                     val s = settings.settings.first()
-                    while (jobs.size < s.maxConcurrent) {
+                    while (jobs.size < imageSlots(s)) {
                         val next = dao.next(jobs.keys.toList() + waiting) ?: break
+                        if (next.kind != MediaKind.IMAGE && jobs.size >= s.maxConcurrent) break
                         dao.setStatus(next.id, DownloadStatus.RUNNING)
                         start(next, s, waiting)
                     }
@@ -177,6 +196,9 @@ class DownloadManager @Inject constructor(
         }
         return waiting.isNotEmpty()
     }
+
+    /** Görseller küçüktür; zamanın çoğu bağlantı beklemekle geçtiği için iki katı birlikte iner. 1 seçildiyse sıra bozulmaz. */
+    private fun imageSlots(s: NovaSettings) = if (s.maxConcurrent > 1) (s.maxConcurrent * 2).coerceAtMost(10) else 1
 
     private fun CoroutineScope.start(item: DownloadEntity, s: NovaSettings, waiting: MutableSet<Long>) {
         val job = launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
@@ -197,6 +219,7 @@ class DownloadManager @Inject constructor(
                 } else {
                     val message = Errors.userMessage(err)
                     dao.fail(item.id, message, err.kind.name)
+                    settle(item.id) { it.copy(failed = it.failed + 1) }
                     events.failed(item, message)
                 }
             } finally {
@@ -224,7 +247,7 @@ class DownloadManager @Inject constructor(
             when (item.transport) {
                 Transport.HTTP -> {
                     val target = File(dir, "dosya")
-                    val meta = http.download(HttpJob(item.url, headersFrom(item.headers), target, s.connections, s.maxRetries, item.kind != MediaKind.FILE)) { d, t ->
+                    val meta = http.download(HttpJob(item.url, headersFrom(item.headers), target, s.connections, s.maxRetries, item.kind != MediaKind.FILE, item.kind == MediaKind.IMAGE)) { d, t ->
                         show(LiveProgress(d, t, meter.speed(d)))
                     }
                     if (name.isBlank()) name = meta.name.orEmpty().ifBlank { "dosya" }
@@ -261,19 +284,23 @@ class DownloadManager @Inject constructor(
             else -> item.kind
         }
         val main = publisher.publish(files[0], name, kind, item.folder, s.folderUri)
-        withContext(NonCancellable) { dao.finish(item.id, main.name, main.uri, main.sha256, main.size, kind, System.currentTimeMillis()) }
+        val keep = settings.settings.first().keepHistory
+        withContext(NonCancellable) {
+            if (keep) dao.finish(item.id, main.name, main.uri, main.sha256, main.size, kind, System.currentTimeMillis()) else dao.delete(listOf(item.id))
+            settle(item.id) { it.copy(done = it.done + 1, name = main.name) }
+        }
         val stem = name.substringBeforeLast('.')
         for (sub in files.drop(1)) {
             // media.tr.srt -> Film.tr.srt; ana dosya hazır olduğundan altyazı hatası indirmeyi bozmaz.
             runCatching {
                 val p = publisher.publish(sub, stem + sub.name.removePrefix("media"), kind, item.folder, s.folderUri)
-                dao.insert(listOf(item.copy(
+                if (keep) dao.insert(listOf(item.copy(
                     id = 0, title = p.name, fileName = p.name, kind = MediaKind.FILE, transport = Transport.HTTP, thumbnail = null, quality = null, options = "{}",
                     groupId = "sub:${item.id}", status = DownloadStatus.DONE, totalBytes = p.size, doneBytes = p.size, fileUri = p.uri, sha256 = p.sha256, finishedAt = System.currentTimeMillis()
                 )))
             }.onFailure { if (it is CancellationException) throw it }
         }
-        dao.get(item.id)?.let { events.done(it) }
+        events.done(item.copy(fileName = main.name, fileUri = main.uri, totalBytes = main.size, kind = kind, status = DownloadStatus.DONE))
     }
 }
 

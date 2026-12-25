@@ -30,7 +30,7 @@ class BundleTask @Inject constructor(private val http: HttpDownloader) {
     /** İlerleme bayt değil görsel sayısıdır; toplam boyut önceden bilinmez. */
     suspend fun download(items: List<BundleItem>, dir: File, retries: Int, onProgress: (done: Long, total: Long, bytes: Long) -> Unit): File = coroutineScope {
         val parts = File(dir, "parca").apply { mkdirs() }
-        val gate = Semaphore(3)
+        val gate = Semaphore(6)
         val bytes = AtomicLongArray(items.size)
         val finished = AtomicLongArray(items.size)
         fun report() = onProgress((0 until items.size).sumOf { finished[it] }, items.size.toLong(), (0 until items.size).sumOf { bytes[it] })
@@ -40,7 +40,7 @@ class BundleTask @Inject constructor(private val http: HttpDownloader) {
                     val file = File(parts, "$i")
                     val ok = File(parts, "$i.tamam")
                     if (!ok.exists()) {
-                        http.download(HttpJob(item.url, item.headers, file, 1, retries, rejectHtml = true)) { d, _ -> bytes[i] = d; report() }
+                        http.download(HttpJob(item.url, item.headers, file, 1, retries, rejectHtml = true, small = true)) { d, _ -> bytes[i] = d; report() }
                         ok.createNewFile()
                     }
                     bytes[i] = file.length(); finished[i] = 1; report()

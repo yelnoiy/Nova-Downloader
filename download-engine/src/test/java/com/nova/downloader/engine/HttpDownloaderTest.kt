@@ -60,6 +60,32 @@ class HttpDownloaderTest {
         assertEquals(2, server.requestCount)
     }
 
+    @Test fun `kucuk dosya tek istekle iner`() = runBlocking {
+        serve(); val f = tmp.root.resolve("a")
+        engine.download(job(f).copy(small = true)) { _, _ -> }
+        assertArrayEquals(data, f.readBytes()); assertEquals(1, server.requestCount); assertNull(server.takeRequest().getHeader("Range"))
+    }
+
+    @Test fun `kucuk sanilan buyuk dosya parcali iner`() = runBlocking {
+        val big = Random(1).nextBytes(9 * 1024 * 1024)
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val r = request.getHeader("Range") ?: return MockResponse().setHeader("Accept-Ranges", "bytes").setBody(Buffer().write(big))
+                ranges += r; val (a, b) = r.removePrefix("bytes=").split('-').map { it.toInt() }
+                return MockResponse().setResponseCode(206).setHeader("Content-Range", "bytes $a-$b/${big.size}").setBody(Buffer().write(big, a, b - a + 1))
+            }
+        }
+        val f = tmp.root.resolve("b"); engine.download(job(f).copy(small = true)) { _, _ -> }
+        assertArrayEquals(big, f.readBytes()); assertTrue(ranges.size > 4)
+    }
+
+    @Test fun `kucuk dosyada kopan baglanti ve html`() = runBlocking {
+        serve { _, n -> if (n == 1) MockResponse().setResponseCode(503) else null }
+        val f = tmp.root.resolve("a"); engine.download(job(f).copy(small = true)) { _, _ -> }; assertArrayEquals(data, f.readBytes())
+        serve { _, _ -> MockResponse().setHeader("Content-Type", "text/html").setBody("<html>") }
+        assertEquals(ErrorKind.UNSUPPORTED, kind { engine.download(job(f).copy(small = true, rejectHtml = true)) { _, _ -> } })
+    }
+
     @Test fun `duraklatilip kaldigi yerden devam eder`() = runBlocking {
         serve(); val f = tmp.root.resolve("a")
         limiter.bytesPerSecond = 3L * 1024 * 1024

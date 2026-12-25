@@ -98,7 +98,7 @@ fun HomeRoute(onTab: (String) -> Unit, onBrowse: (String?) -> Unit, onQueued: ()
     val focused = LocalWindowInfo.current.isWindowFocused
     var clip by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(focused, settings.clipboardWatch) { clip = if (focused && settings.clipboardWatch) Urls.extract(Clipboard.text(context)) else null }
-    HomeScreen(state, active, live, recent, remember(recent) { readStorage() }, clip, vm::analyze, vm::clear, { vm.download(it, onQueued) }, onTab, onBrowse, { openDownload(context, it, recent, onPlay, onView) }) {
+    HomeScreen(state, active, live, if (settings.keepHistory) recent else emptyList(), remember(recent) { readStorage() }, clip, vm::analyze, vm::clear, { vm.download(it, onQueued) }, onTab, onBrowse, { openDownload(context, it, recent, onPlay, onView) }) {
         if (update is UpdateState.Available || update is UpdateState.Downloading || update is UpdateState.Ready) Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             UpdatePanel("", true, update, {}, vm::getUpdate, { context.startActivity(vm.installIntent(it)) }, null) {}
             if (update is UpdateState.Available) GhostButton("Bu sürümü atla", { vm.skipUpdate() })

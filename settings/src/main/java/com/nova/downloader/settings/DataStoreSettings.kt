@@ -32,7 +32,7 @@ class DataStoreSettings @Inject constructor(@ApplicationContext private val cont
         val notify = booleanPreferencesKey("notifyDone"); val theme = stringPreferencesKey("theme"); val videoT = stringPreferencesKey("videoTemplate")
         val imageT = stringPreferencesKey("imageTemplate"); val folder = stringPreferencesKey("folderUri"); val folderL = stringPreferencesKey("folderLabel")
         val sessions = booleanPreferencesKey("useSessions"); val clip = booleanPreferencesKey("clipboardWatch"); val update = booleanPreferencesKey("autoUpdate")
-        val skipped = intPreferencesKey("skippedVersion")
+        val skipped = intPreferencesKey("skippedVersion"); val history = booleanPreferencesKey("keepHistory")
     }
 
     override val settings: Flow<NovaSettings> = context.store.data.map(::read).distinctUntilChanged()
@@ -43,7 +43,7 @@ class DataStoreSettings @Inject constructor(@ApplicationContext private val cont
             p[K.concurrent] = s.maxConcurrent.coerceIn(1, 10); p[K.connections] = s.connections.coerceIn(1, 16); p[K.speed] = s.speedLimit.coerceAtLeast(0)
             p[K.network] = s.network.name; p[K.resume] = s.autoResume; p[K.retries] = s.maxRetries.coerceIn(0, 20); p[K.notify] = s.notifyDone; p[K.theme] = s.theme.name
             p[K.videoT] = s.videoTemplate; p[K.imageT] = s.imageTemplate; p[K.folder] = s.folderUri; p[K.folderL] = s.folderLabel
-            p[K.sessions] = s.useSessions; p[K.clip] = s.clipboardWatch; p[K.update] = s.autoUpdate; p[K.skipped] = s.skippedVersion
+            p[K.sessions] = s.useSessions; p[K.clip] = s.clipboardWatch; p[K.update] = s.autoUpdate; p[K.skipped] = s.skippedVersion; p[K.history] = s.keepHistory
         }
     }
 
@@ -53,7 +53,7 @@ class DataStoreSettings @Inject constructor(@ApplicationContext private val cont
             NetworkPolicy.entries.firstOrNull { it.name == p[K.network] } ?: d.network, p[K.resume] ?: d.autoResume, p[K.retries] ?: d.maxRetries,
             p[K.notify] ?: d.notifyDone, ThemeMode.entries.firstOrNull { it.name == p[K.theme] } ?: d.theme, p[K.videoT] ?: d.videoTemplate,
             p[K.imageT] ?: d.imageTemplate, p[K.folder] ?: d.folderUri, p[K.folderL] ?: d.folderLabel, p[K.sessions] ?: d.useSessions,
-            p[K.clip] ?: d.clipboardWatch, p[K.update] ?: d.autoUpdate, p[K.skipped] ?: d.skippedVersion
+            p[K.clip] ?: d.clipboardWatch, p[K.update] ?: d.autoUpdate, p[K.skipped] ?: d.skippedVersion, p[K.history] ?: d.keepHistory
         )
     }
 }

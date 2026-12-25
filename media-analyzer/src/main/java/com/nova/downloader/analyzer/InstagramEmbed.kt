@@ -6,7 +6,7 @@ import org.json.JSONObject
 import org.json.JSONTokener
 import org.jsoup.Jsoup
 
-data class InstagramItem(val video: String?, val image: String?, val width: Int?, val height: Int?, val isVideo: Boolean)
+data class InstagramItem(val video: String?, val image: String?, val width: Int?, val height: Int?, val isVideo: Boolean, /** Listelerde gösterilecek küçük boy. */ val thumb: String? = null)
 data class InstagramPost(val author: String?, val caption: String?, val items: List<InstagramItem>, /** Çoklu gönderinin yalnızca ilk öğesi okunabildiyse true. */ val partial: Boolean = false) {
     /** Sayfa videonun yalnızca kapak görselini verdiyse gönderi eksiktir. */
     val complete get() = !partial && items.isNotEmpty() && items.none { it.isVideo && it.video == null }
@@ -18,6 +18,7 @@ object InstagramEmbed {
     /** "Paylaş" bağlantısındaki kod gönderinin kodu değildir; asıl adrese yönlendirir. */
     fun isShareLink(url: String) = "instagram.com/share/" in url
     fun code(url: String): String? = if (isShareLink(url)) null else CODE.find(url)?.groupValues?.get(1)?.takeIf { it != "audio" }
+    private const val THUMB = 480
     private val SHRUNK = Regex("[_=][sp]\\d+x\\d+")
     fun isVideoLink(url: String) = Regex("/(reels?|tv)/").containsMatchIn(url)
 
@@ -50,7 +51,8 @@ object InstagramEmbed {
         val video = videos.maxByOrNull { it.optInt("width") }?.text("url")
         if (image == null && video == null) return null
         val w = n.optInt("original_width").takeIf { it > 0 }; val h = n.optInt("original_height").takeIf { it > 0 }
-        return InstagramItem(video, image?.text("url"), w, h, video != null || n.optInt("media_type") == 2 || n.has("video_dash_manifest") && !n.isNull("video_dash_manifest"))
+        return InstagramItem(video, image?.text("url"), w, h, video != null || n.optInt("media_type") == 2 || n.has("video_dash_manifest") && !n.isNull("video_dash_manifest"),
+            images.firstOrNull { it.optInt("width") in THUMB..720 }?.text("url") ?: images.firstOrNull { "480x480" in it.text("url")!! }?.text("url"))
     }
 
     private fun fromJson(html: String): InstagramPost? {
@@ -89,20 +91,24 @@ object InstagramEmbed {
 
     private fun item(n: JSONObject): InstagramItem? {
         val video = n.text("video_url")
-        val best = n.optJSONArray("display_resources")?.let { a -> List(a.length()) { a.optJSONObject(it) }.filterNotNull() }.orEmpty().maxByOrNull { it.optInt("config_width") }?.text("src")
+        val sizes = n.optJSONArray("display_resources")?.let { a -> List(a.length()) { a.optJSONObject(it) }.filterNotNull() }.orEmpty()
+        val best = sizes.maxByOrNull { it.optInt("config_width") }?.text("src")
         val image = best ?: n.text("display_url")
         if (video == null && image == null) return null
         val size = n.optJSONObject("dimensions")
-        return InstagramItem(video, image, size?.optInt("width")?.takeIf { it > 0 }, size?.optInt("height")?.takeIf { it > 0 }, video != null || n.optBoolean("is_video"))
+        return InstagramItem(video, image, size?.optInt("width")?.takeIf { it > 0 }, size?.optInt("height")?.takeIf { it > 0 }, video != null || n.optBoolean("is_video"),
+            sizes.filter { it.optInt("config_width") >= THUMB }.minByOrNull { it.optInt("config_width") }?.text("src"))
     }
 
     private fun fromMarkup(html: String): InstagramPost? {
         val doc = Jsoup.parse(html, "https://www.instagram.com/")
-        val image = doc.selectFirst("img.EmbeddedMediaImage")?.let { i -> HtmlParser.largest(i.attr("srcset"))?.first ?: i.attr("src") }?.takeIf { it.isNotBlank() }
+        val shown = doc.selectFirst("img.EmbeddedMediaImage")
+        val image = shown?.let { i -> HtmlParser.largest(i.attr("srcset"))?.first ?: i.attr("src") }?.takeIf { it.isNotBlank() }
         val video = doc.selectFirst("video[src^=http]")?.attr("src")
         if (image == null && video == null) return null
         val type = doc.selectFirst("[data-media-type]")?.attr("data-media-type").orEmpty()
-        return InstagramPost(doc.selectFirst(".UsernameText")?.text(), null, listOf(InstagramItem(video, image, null, null, video != null || type == "GraphVideo")), partial = type == "GraphSidecar")
+        return InstagramPost(doc.selectFirst(".UsernameText")?.text(), null, listOf(InstagramItem(video, image, null, null, video != null || type == "GraphVideo",
+            shown?.let { i -> HtmlParser.candidates(i.attr("srcset")).filter { it.second >= THUMB }.minByOrNull { it.second }?.first })), partial = type == "GraphSidecar")
     }
 
     private fun JSONObject.text(k: String): String? = if (isNull(k)) null else optString(k).takeIf { it.isNotBlank() }

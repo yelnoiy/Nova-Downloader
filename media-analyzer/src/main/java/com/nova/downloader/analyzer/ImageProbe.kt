@@ -14,7 +14,9 @@ class ImageProbe @Inject constructor(private val client: OkHttpClient) {
         if (item.width != null && item.sizeBytes != null) return item
         val request = try {
             Request.Builder().url(item.url).apply { item.headers.forEach { (k, v) -> header(k, v) } }
-                .header("Range", "bytes=0-65535").header("Accept-Encoding", "identity").build()
+                
+                // Çözünürlük biliniyorsa yalnızca boyut sorulur; küçük resimlerin bant genişliği harcanmaz.
+                .header("Range", if (item.width != null && item.height != null) "bytes=0-0" else "bytes=0-65535").header("Accept-Encoding", "identity").build()
         } catch (e: IllegalArgumentException) { return item }
         return try {
             client.newCall(request).runCancellable { r ->

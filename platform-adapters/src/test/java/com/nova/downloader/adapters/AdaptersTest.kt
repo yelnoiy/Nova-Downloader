@@ -193,10 +193,10 @@ class AdaptersTest {
     }
 
     @Test fun `instagram karisik gonderi ve tek fotograf`() = runBlocking {
-        pages["/p/C/embed/captioned/"] = embed("""{"edge_sidecar_to_children":{"edges":[{"node":{"is_video":false,"display_url":"https://c/1.jpg","display_resources":[{"src":"https://c/1b.jpg","config_width":1080},{"src":"https://c/1s.jpg","config_width":640}]}},{"node":{"is_video":true,"video_url":"https://c/2.mp4"}}]}}""")
+        pages["/p/C/embed/captioned/"] = embed("""{"edge_sidecar_to_children":{"edges":[{"node":{"is_video":false,"display_url":"https://c/1.jpg","display_resources":[{"src":"https://c/1b.jpg","config_width":1080},{"src":"https://c/1s.jpg","config_width":640},{"src":"https://c/1k.jpg","config_width":150}]}},{"node":{"is_video":true,"video_url":"https://c/2.mp4"}}]}}""")
         pages["/p/F/embed/captioned/"] = """<div data-media-type="GraphImage"><img class="EmbeddedMediaImage" src="https://c/s.jpg" srcset="https://c/s.jpg 640w, https://c/b.jpg 1080w"></div><span class="UsernameText">biri</span>"""
         val m = insta(Section.VIDEO, null).analyze("https://www.instagram.com/p/C/")!!
-        assertEquals(listOf("https://c/1b.jpg"), m.images.map { it.url }); assertEquals(1, m.videos.size); assertEquals(MediaKind.VIDEO, m.kind)
+        assertEquals(listOf("https://c/1b.jpg"), m.images.map { it.url }); assertEquals("https://c/1s.jpg", m.images[0].thumbUrl); assertEquals(1, m.videos.size); assertEquals(MediaKind.VIDEO, m.kind)
         assertEquals(MediaKind.IMAGE, insta(Section.IMAGE, null).analyze("https://www.instagram.com/p/C/")!!.kind)
         assertEquals("https://c/b.jpg", insta(Section.VIDEO, null).analyze("https://www.instagram.com/p/F/")!!.images.single().url)
     }

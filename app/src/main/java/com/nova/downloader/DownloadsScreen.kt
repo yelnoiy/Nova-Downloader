@@ -163,7 +163,7 @@ fun DownloadsScreen(
                 }
             }
             item { Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) { LibraryFilter.entries.forEach { f -> Pill(f.label, f == filter, { filter = f }) } } }
-            if (shown.isEmpty()) item { EmptyState(NovaIcons.Folder, if (done.isEmpty()) "Kitaplık boş" else "Eşleşen dosya yok", if (done.isEmpty()) "Biten indirmeler burada toplanır." else "Aramayı veya filtreyi değiştir.") }
+            if (shown.isEmpty()) item { EmptyState(NovaIcons.Folder, if (done.isEmpty()) "Kitaplık boş" else "Eşleşen dosya yok", if (done.isEmpty()) "Geçmiş açıkken biten indirmeler burada toplanır." else "Aramayı veya filtreyi değiştir.") }
             else if (folders) shown.groupBy { it.folder.ifEmpty { "Klasörsüz" } }.toSortedMap().forEach { (f, l) ->
                 item(key = "k$f") { SectionTitle(f) { Text("${l.size}", style = MaterialTheme.typography.bodyMedium, color = nova.muted) } }
                 items(l, key = { it.id }) { DoneRow(it, { onOpen(it) }, { sheet = it }, Modifier.animateItem()) }

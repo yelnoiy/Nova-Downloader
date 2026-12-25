@@ -37,7 +37,9 @@ data class HttpJob(
     val connections: Int = 8,
     val maxRetries: Int = 5,
     /** Medya beklenirken gelen HTML sayfası hata sayılır. */
-    val rejectHtml: Boolean = false
+    val rejectHtml: Boolean = false,
+    /** Görsel gibi küçük dosya beklenir: ön yoklama yapılmaz, tek istekle iner. Büyük çıkarsa olağan yola dönülür. */
+    val small: Boolean = false
 )
 
 data class HttpMeta(val total: Long, val ranges: Boolean, val validator: String?, val mime: String?, val name: String?, val md5: String?)
@@ -57,18 +59,22 @@ class HttpDownloader @Inject constructor(private val client: OkHttpClient, priva
         client.newCall(request(url, headers, "bytes=0-0", null)).run { r ->
             if (r.code == 416) return@run HttpMeta(-1, false, null, null, null, null)
             if (!r.isSuccessful) throw httpError(r, url)
-            val etag = r.header("ETag")?.takeUnless { it.startsWith("W/") }
-            val total = if (r.code == 206) r.header("Content-Range")?.substringAfterLast('/')?.toLongOrNull() ?: -1
-            else r.header("Content-Length")?.toLongOrNull() ?: -1
-            HttpMeta(
-                total = total,
-                ranges = r.code == 206 && total > 0,
-                validator = etag ?: r.header("Last-Modified"),
-                mime = r.header("Content-Type"),
-                name = Names.fromDisposition(r.header("Content-Disposition")),
-                md5 = r.headers("x-goog-hash").flatMap { it.split(',') }.map { it.trim() }.firstOrNull { it.startsWith("md5=") }?.removePrefix("md5=")
-            )
+            describe(r)
         }
+
+    private fun describe(r: Response): HttpMeta {
+        val etag = r.header("ETag")?.takeUnless { it.startsWith("W/") }
+        val total = if (r.code == 206) r.header("Content-Range")?.substringAfterLast('/')?.toLongOrNull() ?: -1
+        else r.header("Content-Length")?.toLongOrNull() ?: -1
+        return HttpMeta(
+            total = total,
+            ranges = r.code == 206 && total > 0,
+            validator = etag ?: r.header("Last-Modified"),
+            mime = r.header("Content-Type"),
+            name = Names.fromDisposition(r.header("Content-Disposition")),
+            md5 = r.headers("x-goog-hash").flatMap { it.split(',') }.map { it.trim() }.firstOrNull { it.startsWith("md5=") }?.removePrefix("md5=")
+        )
+    }
 
     suspend fun download(job: HttpJob, onProgress: (done: Long, total: Long) -> Unit): HttpMeta {
         var restarts = 0
@@ -85,10 +91,10 @@ class HttpDownloader @Inject constructor(private val client: OkHttpClient, priva
     }
 
     private suspend fun attempt(job: HttpJob, onProgress: (Long, Long) -> Unit): HttpMeta {
-        val meta = retrying(job.maxRetries) { probe(job.url, job.headers) }
-        if (job.rejectHtml && meta.mime?.startsWith("text/html") == true)
-            throw NovaException(ErrorKind.UNSUPPORTED, "Sunucu dosya yerine bir web sayfası gönderdi.")
         job.target.parentFile?.mkdirs()
+        if (job.small && !stateFile(job.target).exists()) quick(job, onProgress)?.let { meta -> verify(job, meta); return meta }
+        val meta = retrying(job.maxRetries) { probe(job.url, job.headers) }
+        check(job, meta)
         val state = stateFile(job.target)
         val segments = if (meta.ranges) load(state, job.target, meta) else null
         val already = segments?.sumOf { it.pos - it.start } ?: 0
@@ -98,10 +104,32 @@ class HttpDownloader @Inject constructor(private val client: OkHttpClient, priva
         if (meta.ranges) ranged(job, meta, segments ?: mutableListOf(Segment(0, meta.total - 1, 0)), state, onProgress)
         else single(job, meta, onProgress)
 
-        if (meta.total >= 0 && job.target.length() != meta.total) throw NovaException(ErrorKind.CORRUPT)
-        if (meta.md5 != null && withContext(Dispatchers.IO) { md5(job.target) } != meta.md5) throw NovaException(ErrorKind.CORRUPT)
+        verify(job, meta)
         state.delete()
         return meta
+    }
+
+    private fun check(job: HttpJob, meta: HttpMeta) {
+        if (job.rejectHtml && meta.mime?.startsWith("text/html") == true)
+            throw NovaException(ErrorKind.UNSUPPORTED, "Sunucu dosya yerine bir web sayfası gönderdi.")
+    }
+
+    private suspend fun verify(job: HttpJob, meta: HttpMeta) {
+        if (meta.total >= 0 && job.target.length() != meta.total) throw NovaException(ErrorKind.CORRUPT)
+        if (meta.md5 != null && withContext(Dispatchers.IO) { md5(job.target) } != meta.md5) throw NovaException(ErrorKind.CORRUPT)
+    }
+
+    /** Tek istekle indirir. Dosya büyükse ve parçalı inebiliyorsa null döner; böylece kaldığı yerden devam etme korunur. */
+    private suspend fun quick(job: HttpJob, onProgress: (Long, Long) -> Unit): HttpMeta? = retrying(job.maxRetries) {
+        client.newCall(request(job.url, job.headers, null, null)).run { r ->
+            if (!r.isSuccessful) throw httpError(r, job.url)
+            val meta = describe(r)
+            check(job, meta)
+            if (meta.total > SMALL_MAX && r.header("Accept-Ranges") == "bytes") return@run null
+            if (meta.total > 0 && (job.target.parentFile?.usableSpace ?: Long.MAX_VALUE) < meta.total + RESERVE) throw NovaException(ErrorKind.STORAGE_FULL)
+            receive(r, job, meta, onProgress)
+            meta
+        }
     }
 
     private suspend fun ranged(job: HttpJob, meta: HttpMeta, segments: MutableList<Segment>, state: File, onProgress: (Long, Long) -> Unit) {
@@ -209,26 +237,28 @@ class HttpDownloader @Inject constructor(private val client: OkHttpClient, priva
         withContext(Dispatchers.IO) {
             client.newCall(request(job.url, job.headers, null, null)).run { r ->
                 if (!r.isSuccessful) throw httpError(r, job.url)
-                job.target.outputStream().use { out ->
-                    val input = r.body!!.byteStream()
-                    val buffer = ByteArray(BUFFER)
-                    var total = 0L
-                    var last = 0L
-                    while (true) {
-                        val n = input.read(buffer)
-                        if (n < 0) break
-                        currentCoroutineContext().ensureActive()
-                        out.write(buffer, 0, n)
-                        total += n
-                        val now = System.nanoTime()
-                        if (now - last > 250_000_000) { last = now; onProgress(total, meta.total) }
-                        limiter.acquire(n)
-                    }
-                    if (meta.total >= 0 && total != meta.total) throw NovaException(ErrorKind.NETWORK, "Bağlantı erken kapandı")
-                    onProgress(total, total)
-                }
+                receive(r, job, meta, onProgress)
             }
         }
+    }
+
+    private suspend fun receive(r: Response, job: HttpJob, meta: HttpMeta, onProgress: (Long, Long) -> Unit) = job.target.outputStream().use { out ->
+        val input = r.body!!.byteStream()
+        val buffer = ByteArray(BUFFER)
+        var total = 0L
+        var last = 0L
+        while (true) {
+            val n = input.read(buffer)
+            if (n < 0) break
+            currentCoroutineContext().ensureActive()
+            out.write(buffer, 0, n)
+            total += n
+            val now = System.nanoTime()
+            if (now - last > 250_000_000) { last = now; onProgress(total, meta.total) }
+            limiter.acquire(n)
+        }
+        if (meta.total >= 0 && total != meta.total) throw NovaException(ErrorKind.NETWORK, "Bağlantı erken kapandı")
+        onProgress(total, total)
     }
 
     private suspend fun <T> retrying(max: Int, block: suspend () -> T): T {
@@ -278,6 +308,7 @@ class HttpDownloader @Inject constructor(private val client: OkHttpClient, priva
     companion object {
         private const val BUFFER = 64 * 1024
         private const val MIN_SPLIT = 512L * 1024
+        private const val SMALL_MAX = 8L * 1024 * 1024
         private const val RESERVE = 20L * 1024 * 1024
         internal var BACKOFF_MS = 1000L
         fun stateFile(target: File) = File(target.path + ".nova")

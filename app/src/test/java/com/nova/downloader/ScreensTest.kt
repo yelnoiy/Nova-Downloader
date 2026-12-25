@@ -114,5 +114,18 @@ class ScreensTest {
         repeat(2) { rule.onNodeWithContentDescription("Aynı anda indirme: artır").performClick() }
         assertEquals(5, s.maxConcurrent)
     }
+    @Test fun `durum seridi`() {
+        val seen = mutableListOf<com.nova.downloader.engine.Tray>(); var opened = 0
+        val T = com.nova.downloader.engine.Tray(setOf(1, 2), 3); val ok = T.copy(pending = emptySet(), done = 5); val one = ok.copy(done = 1, name = "Tatil_1.jpg")
+        show("serit") { androidx.compose.foundation.layout.Column { for (t in listOf(T, ok, one, ok.copy(failed = 1))) TrayBar(t, live, { seen += it }, { opened++ }) } }
+        rule.onNodeWithText("3/5 iniyor").performClick(); assertEquals(1, opened)
+        rule.onNodeWithText("5 dosya indirildi").assertExists(); rule.onNodeWithText("Tatil_1.jpg").assertExists(); rule.onNodeWithText("5 indirildi, 1 indirilemedi").assertExists()
+        rule.mainClock.advanceTimeBy(4_500); rule.waitForIdle(); assertEquals(listOf(ok, one), seen)
+    }
+    @Test @Config(qualifiers = "w400dp-h2300dp-xhdpi") fun `gecmis kapatilir`() {
+        var s = NovaSettings()
+        show("ayar-gecmis") { SettingsScreen(s, { f -> s = f(s) }, storage, {}, {}, {}, {}, "2.0.2", true, UpdateState.Idle, {}, {}, {}, "", false, {}, null, {}) }
+        rule.onNodeWithText("İndirme geçmişini tut").performClick(); assertFalse(s.keepHistory)
+    }
     @Test fun `logo`() = show("logo") { androidx.compose.foundation.layout.Column { for (id in listOf(R.mipmap.ic_launcher, com.nova.downloader.engine.R.drawable.ic_nova_notice)) androidx.compose.ui.viewinterop.AndroidView({ c -> android.widget.ImageView(c).apply { setImageResource(id) } }, Modifier.size(200.dp)) } }
 }

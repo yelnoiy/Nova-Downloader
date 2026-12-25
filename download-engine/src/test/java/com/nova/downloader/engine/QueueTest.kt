@@ -77,7 +77,7 @@ class QueueTest {
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 if (request.path!!.startsWith("/yok")) return MockResponse().setResponseCode(404)
-                val r = request.getHeader("Range") ?: return MockResponse().setBody(Buffer().write(data))
+                val r = request.getHeader("Range") ?: return MockResponse().setHeader("Content-Type", "image/png").setBody(Buffer().write(data))
                 val (a, b) = r.removePrefix("bytes=").split('-').map { it.toInt() }
                 return MockResponse().setResponseCode(206).setHeader("Content-Type", "image/png").setHeader("Content-Range", "bytes $a-$b/${data.size}").setBody(Buffer().write(data, a, b - a + 1))
             }
@@ -137,6 +137,30 @@ class QueueTest {
         assertTrue(manager.runQueue())
         assertEquals(DownloadStatus.QUEUED, dao.get(1)!!.status)
         assertTrue(messages.isEmpty())
+    }
+
+    @Test fun `gecmis kapaliyken kayit kalmaz dosya kalir`() = runBlocking {
+        prefs.value = prefs.value.copy(keepHistory = false)
+        manager.enqueue(listOf(item("a.png"), item("b", "/yok"), item("Film", kind = MediaKind.MOVIE, t = Transport.YTDLP, options = YtOptions(subtitles = listOf("tr")).toJson())))
+        assertEquals(3, manager.tray.value!!.pending.size)
+        manager.runQueue()
+        assertNull(dao.get(1)); assertEquals(DownloadStatus.FAILED, dao.get(2)!!.status); assertNull(dao.get(3)); assertTrue(dao.group("sub:3").isEmpty())
+        assertArrayEquals(data, out.resolve("S/E/a.png").readBytes()); assertTrue(out.resolve("S/E/Film.tr.srt").exists()); assertTrue("ok a.png" in messages)
+        val t = manager.tray.value!!; assertTrue(t.finished); assertEquals(2 to 1, t.done to t.failed)
+        manager.dismissTray(t); assertNull(manager.tray.value)
+    }
+
+    @Test fun `iptal ve duraklatma ozetten duser`() = runBlocking {
+        manager.enqueue(listOf(item("a.png"), item("b.png"))); manager.cancel(1); assertEquals(setOf(2L), manager.tray.value!!.pending)
+        manager.pauseAll(); assertNull(manager.tray.value)
+    }
+
+    @Test fun `gorseller iki kati birlikte iner`() = runBlocking {
+        prefs.value = prefs.value.copy(maxConcurrent = 2, speedLimit = 512 * 1024)
+        manager.enqueue((1..6).map { item("$it.png") })
+        val loop = launch(Dispatchers.Default) { manager.runQueue() }
+        withTimeout(5000) { while (manager.live.value.size < 4) delay(10) }; delay(200); assertEquals(4, manager.live.value.size)
+        loop.cancelAndJoin()
     }
 
     @Test fun `oncelik sirasi`() = runBlocking {

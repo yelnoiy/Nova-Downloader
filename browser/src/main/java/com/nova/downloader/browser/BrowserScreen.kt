@@ -93,7 +93,7 @@ object MediaSniffer {
     /** Instagram'da gönderinin tam boy fotoğrafları, diğer sitelerde sayfadaki görseller. */
     fun images(html: String, page: String): List<ImageItem> {
         val post = if (Urls.hostIs(page, "instagram.com")) InstagramEmbed.code(page)?.let { InstagramEmbed.parse(html, it) } else null
-        return post?.items.orEmpty().filter { !it.isVideo }.mapNotNull { p -> p.image?.let { ImageItem(it, width = p.width, height = p.height, headers = mapOf("Referer" to "https://www.instagram.com/")) } }
+        return post?.items.orEmpty().filter { !it.isVideo }.mapNotNull { p -> p.image?.let { ImageItem(it, p.thumb ?: it, width = p.width, height = p.height, headers = mapOf("Referer" to "https://www.instagram.com/")) } }
             .ifEmpty { HtmlParser.parse(html, page).images }
     }
     /** Bazı oynatıcılar dosyayı adreste aralık vererek parça parça ister; aralık atılınca tam dosya kalır. */

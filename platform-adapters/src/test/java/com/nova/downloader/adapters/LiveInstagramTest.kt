@@ -53,6 +53,15 @@ class LiveInstagramTest {
                 val sizes = m.images.map { i -> http.newCall(Request.Builder().url(i.url).apply { i.headers.forEach { (k, v) -> header(k, v) } }.build()).execute().use { jpeg(it.body!!.bytes()) } }
                 println("INSTA doğrudan=$direct ${m.author} ${m.kind} ${m.images.size} fotoğraf ${m.videos.size} video $sizes")
                 assertTrue(m.images.size > 1)
+                suspend fun size(u: String) = PageFetcher(http).bytes(u, 5_000_000).size
+                println("INSTA önizleme ${m.images.map { i -> size(i.thumbUrl) }} bayt, tam boy ${m.images.map { i -> size(i.url) }} bayt")
+                val dir = Files.createTempDirectory("hiz").toFile(); val engine = com.nova.downloader.engine.HttpDownloader(http, com.nova.downloader.engine.SpeedLimiter())
+                repeat(4) { n -> val small = n % 2 == 1
+                    val t = System.nanoTime()
+                    m.images.forEach { i -> engine.download(com.nova.downloader.engine.HttpJob(i.url, i.headers, File(dir, "f$n"), 8, 1, true, small)) { _, _ -> } }
+                    println("INSTA indirme ${if (small) "yeni" else "eski"} ${(System.nanoTime() - t) / 1_000_000} ms")
+                }
+                dir.deleteRecursively()
             }
             val photo = InstagramAdapter(reader(), Section.VIDEO).analyze("https://www.instagram.com/p/BsOGulcndj-/")!!
             val item = photo.images.single()

@@ -38,6 +38,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewModelScope
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
@@ -47,7 +48,9 @@ import androidx.navigation.compose.rememberNavController
 import com.nova.downloader.analyzer.AnalysisSession
 import com.nova.downloader.browser.BrowserScreen
 import com.nova.downloader.core.*
+import com.nova.downloader.engine.DownloadManager
 import com.nova.downloader.engine.Notices
+import com.nova.downloader.engine.Tray
 import com.nova.downloader.image.ImageRoute
 import com.nova.downloader.settings.SettingsRoute
 import com.nova.downloader.settings.UpdateCenter
@@ -59,14 +62,18 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 @HiltViewModel
-class MainViewModel @Inject constructor(repo: SettingsRepository, private val session: AnalysisSession, updates: UpdateCenter, dao: DownloadDao) : ViewModel() {
+class MainViewModel @Inject constructor(repo: SettingsRepository, private val session: AnalysisSession, updates: UpdateCenter, dao: DownloadDao, private val manager: DownloadManager) : ViewModel() {
     val waiting = dao.observeActive().map { it.size }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
     val settings = repo.settings.stateIn(viewModelScope, SharingStarted.Eagerly, null)
     val route = session.route
+    val tray = manager.tray
+    val live = manager.live
+    fun traySeen(t: Tray) = manager.dismissTray(t)
     val openDownloads = MutableStateFlow(false)
     val openHome = MutableStateFlow(false)
     init { viewModelScope.launch { val s = repo.settings.first(); if (s.autoUpdate) updates.check(true, s.skippedVersion) } }
@@ -80,6 +87,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Tarayıcı altyapısı ilk istekte yüklenirse o istek gecikir; önceden hazırlanır.
+        lifecycleScope.launch(Dispatchers.IO) { runCatching { android.webkit.WebSettings.getDefaultUserAgent(applicationContext) } }
         if (savedInstanceState == null) handle(intent)
         setContent {
             val settings by vm.settings.collectAsStateWithLifecycle()
@@ -141,12 +150,15 @@ private fun NovaRoot(vm: MainViewModel) {
     val queued = {
         // Bildirim izni ilk indirmede istenir; reddedilse de indirme sürer.
         if (Build.VERSION.SDK_INT >= 33 && !asked) { asked = true; permission.launch(Manifest.permission.POST_NOTIFICATIONS) }
-        nav.tab("indirmeler")
+        // Ana sayfadan ayrılınmaz; ilerleme ve sonuç alttaki şeritte görünür.
+        nav.tab("ana")
     }
     val browse = { url: String? -> Showing.browserUrl = url; nav.navigate("tarayici") { launchSingleTop = true } }
     val play = { r: PlayerRequest -> Showing.player = r; nav.navigate("oynatici") { launchSingleTop = true } }
     val view = { r: ViewerRequest -> Showing.viewer = r; nav.navigate("gorsel-ac") { launchSingleTop = true } }
     val full = current in fullScreens
+    val tray by vm.tray.collectAsStateWithLifecycle()
+    val live by vm.live.collectAsStateWithLifecycle()
     val waiting by vm.waiting.collectAsStateWithLifecycle()
     // Video ve görsel araması ana sayfanın altındadır.
     val section = if (current == "video" || current == "gorsel") "ana" else current
@@ -172,6 +184,7 @@ private fun NovaRoot(vm: MainViewModel) {
                     composable("oynatici") { Showing.player?.let { PlayerScreen(it) { nav.popBackStack() } } }
                     composable("gorsel-ac") { Showing.viewer?.let { ViewerScreen(it) { nav.popBackStack() } } }
                 }
+                if (current != "oynatici" && current != "gorsel-ac") TrayBar(tray, live, vm::traySeen, { nav.tab("indirmeler") })
                 AnimatedVisibility(!wide && !full) {
                     Row(Modifier.fillMaxWidth().background(nova.surface).padding(horizontal = 4.dp, vertical = 6.dp)) { tabs.forEach { TabItem(it, it.route == section, badge(it), Modifier.weight(1f)) { open(it) } } }
                 }

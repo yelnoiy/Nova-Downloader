@@ -1,0 +1,54 @@
+package com.nova.downloader
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.nova.downloader.engine.LiveProgress
+import com.nova.downloader.engine.Tray
+import com.nova.downloader.ui.*
+import kotlinx.coroutines.delay
+
+fun Tray.text(): String = when {
+    !finished -> if (total == 1) "İniyor" else "${done + failed}/$total iniyor"
+    failed == 0 -> if (total == 1) "İndirildi" else "$done dosya indirildi"
+    done == 0 -> if (total == 1) "İndirilemedi" else "$failed dosya indirilemedi"
+    else -> "$done indirildi, $failed indirilemedi"
+}
+
+/** Hangi ekranda olunursa olunsun son indirmelerin durumunu gösterir; bitince kendiliğinden kapanır. */
+@Composable
+fun TrayBar(tray: Tray?, live: Map<Long, LiveProgress>, onSeen: (Tray) -> Unit, onOpen: () -> Unit) {
+    // Kapanış canlandırması sırasında yazı kaybolmasın.
+    var last by remember { mutableStateOf(tray) }
+    if (tray != null) last = tray
+    LaunchedEffect(tray) { if (tray?.finished == true) { delay(if (tray.failed > 0) 8_000 else 4_000); onSeen(tray) } }
+    AnimatedVisibility(tray != null, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
+        val t = last ?: return@AnimatedVisibility
+        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp).clip(CardShape).background(nova.raised).clickable(role = Role.Button, onClickLabel = "İndirmeleri aç", onClick = onOpen).padding(14.dp), Arrangement.spacedBy(10.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(if (!t.finished) NovaIcons.Download else if (t.failed > 0) NovaIcons.Alert else NovaIcons.Check, null, Modifier.size(20.dp), if (t.finished && t.failed > 0) nova.error else nova.accentText)
+                Text(t.text(), Modifier.semantics { liveRegion = LiveRegionMode.Polite }, style = MaterialTheme.typography.titleSmall, color = nova.text)
+                if (t.finished && t.total == 1 && t.done == 1) Text(t.name, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = nova.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            if (!t.finished) NovaProgress(if (t.total == 1) live[t.pending.first()]?.fraction else (t.done + t.failed + t.pending.sumOf { (live[it]?.fraction ?: 0f).toDouble() }.toFloat()) / t.total)
+        }
+    }
+}

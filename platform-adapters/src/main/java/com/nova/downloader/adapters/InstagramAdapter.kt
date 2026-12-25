@@ -43,9 +43,9 @@ class InstagramAdapter(
             val height = if (v.width != null && v.height != null) minOf(v.width!!, v.height!!) else 0
             VideoSource("ig$i", v.video!!, if (clips.size > 1) "Video ${i + 1}" else title, Transport.HTTP, listOf(Quality(height, v.width, directUrl = v.video)), hasAudioOnly = true, headers = headers, previewUrl = v.video)
         }
-        val images = post.items.filter { !it.isVideo }.mapNotNull { p -> p.image?.let { ImageItem(it, width = p.width, height = p.height, headers = headers) } }
+        val images = post.items.filter { !it.isVideo }.mapNotNull { p -> p.image?.let { ImageItem(it, p.thumb ?: it, width = p.width, height = p.height, headers = headers) } }
         val kind = when { videos.isNotEmpty() && !(section == Section.IMAGE && images.isNotEmpty()) -> MediaKind.VIDEO; images.size > 1 -> MediaKind.GALLERY; else -> MediaKind.IMAGE }
-        return MediaAnalysis(url, kind, title, displayName, post.author, post.items.firstNotNullOfOrNull { it.image }, videos = videos, images = images,
+        return MediaAnalysis(url, kind, title, displayName, post.author, post.items.firstNotNullOfOrNull { it.thumb ?: it.image }, videos = videos, images = images,
             folder = listOfNotNull(post.author, code).joinToString("/") { Names.sanitize(it) })
     }
 }

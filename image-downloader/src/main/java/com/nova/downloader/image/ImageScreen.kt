@@ -80,7 +80,9 @@ class ImageViewModel @Inject constructor(private val session: AnalysisSession, p
     fun clear() = session.clear(Section.IMAGE)
     fun download(m: MediaAnalysis, picked: List<Int>, zip: Boolean, done: () -> Unit) = viewModelScope.launch {
         val s = settings.settings.first()
-        manager.enqueue(if (zip) listOf(Requests.zip(m, picked, s)) else Requests.images(m, picked, s)); done()
+        manager.enqueue(if (zip) listOf(Requests.zip(m, picked, s)) else Requests.images(m, picked, s))
+        // Karışık gönderide videolar da istenebilir; sonuç o yüzden açık kalır.
+        if (m.videos.isEmpty()) clear(); done()
     }
 }
 

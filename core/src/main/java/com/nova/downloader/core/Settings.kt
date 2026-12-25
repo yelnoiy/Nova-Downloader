@@ -24,7 +24,9 @@ data class NovaSettings(
     val useSessions: Boolean = true,
     val clipboardWatch: Boolean = true,
     val autoUpdate: Boolean = true,
-    val skippedVersion: Int = 0
+    val skippedVersion: Int = 0,
+    /** Kapalıysa biten indirmenin kaydı tutulmaz; dosya telefonda kalır. */
+    val keepHistory: Boolean = true
 )
 
 interface SettingsRepository {

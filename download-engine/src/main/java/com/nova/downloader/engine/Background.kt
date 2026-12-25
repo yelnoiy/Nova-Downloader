@@ -22,6 +22,7 @@ import androidx.work.ExistingWorkPolicy
 import androidx.work.ForegroundInfo
 import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.OutOfQuotaPolicy
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.nova.downloader.core.Format
@@ -66,7 +67,10 @@ class WorkLauncher @Inject constructor(@ApplicationContext private val context: 
 
     override fun launch() {
         val network = if (policy == NetworkPolicy.WIFI_ONLY) NetworkType.UNMETERED else NetworkType.CONNECTED
-        val work = OneTimeWorkRequestBuilder<QueueWorker>().setConstraints(Constraints.Builder().setRequiredNetworkType(network).build()).build()
+        val work = OneTimeWorkRequestBuilder<QueueWorker>()
+            // Sistem işi sıraya koyup geciktirmesin; kotası dolduysa olağan iş olarak çalışır.
+            .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
+            .setConstraints(Constraints.Builder().setRequiredNetworkType(network).build()).build()
         WorkManager.getInstance(context).enqueueUniqueWork("nova-kuyruk", ExistingWorkPolicy.REPLACE, work)
     }
 }
