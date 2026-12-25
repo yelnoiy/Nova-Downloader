@@ -156,6 +156,8 @@ fun SettingsScreen(
                 Choices(listOf(ThemeMode.DARK to "Koyu", ThemeMode.LIGHT to "Açık", ThemeMode.SYSTEM to "Sistem"), s.theme) { v -> set { it.copy(theme = v) } }
                 SwitchRow("İndirme geçmişini tut", "Kapatırsan yeni inenler Kitaplığa ve ana sayfaya eklenmez. Dosyalar telefonda kalır.", s.keepHistory) { v -> set { it.copy(keepHistory = v) } }
                 SwitchRow("Panodaki bağlantıyı öner", "Uygulama açıkken kopyaladığın bağlantı ana ekranda önerilir.", s.clipboardWatch) { v -> set { it.copy(clipboardWatch = v) } }
+                Label("Tarayıcıda arama", null)
+                Choices(com.nova.downloader.core.SearchEngine.entries.map { it to it.label }, s.search) { v -> set { it.copy(search = v) } }
                 SwitchRow("Tarayıcı oturumumu kullan", "Dahili tarayıcıda giriş yaptığın sitelerden indirirken o oturum kullanılır. YouTube hariçtir.", s.useSessions) { v -> set { it.copy(useSessions = v) } }
                 GhostButton("Tarayıcı oturumlarını kapat", { ask = "oturum" }, icon = NovaIcons.Trash)
             }

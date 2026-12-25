@@ -36,6 +36,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import com.nova.downloader.analyzer.AnalysisSession
 import com.nova.downloader.analyzer.HtmlParser
 import com.nova.downloader.analyzer.ImageBasket
@@ -44,6 +48,7 @@ import com.nova.downloader.analyzer.PageSniffer
 import com.nova.downloader.analyzer.SniffedMedia
 import com.nova.downloader.core.FileTypes
 import com.nova.downloader.core.ImageItem
+import com.nova.downloader.core.SearchEngine
 import com.nova.downloader.core.SessionStore
 import com.nova.downloader.core.Urls
 import com.nova.downloader.ui.*
@@ -85,7 +90,8 @@ abstract class BrowserModule {
 }
 
 @HiltViewModel
-class BrowserViewModel @Inject constructor(private val session: AnalysisSession, val basket: ImageBasket) : ViewModel() {
+class BrowserViewModel @Inject constructor(private val session: AnalysisSession, val basket: ImageBasket, settings: com.nova.downloader.core.SettingsRepository) : ViewModel() {
+    val search = settings.settings.map { it.search }.stateIn(viewModelScope, SharingStarted.Eagerly, SearchEngine.GOOGLE)
     fun pickCollected() = session.collected(basket.state.value.items)
     fun analyze(url: String) = session.submit(url)
     fun present(page: String, title: String, videos: List<SniffedMedia>, images: List<ImageItem>) = session.present(page, title, videos, images)
@@ -126,7 +132,7 @@ object MediaSniffer {
     /** Google, uygulama içi tarayıcılarda (WebView) hesabıyla girişe izin vermez; bu sayfalar açılırsa giriş hiç tamamlanmaz. */
     fun isGoogleLogin(url: String): Boolean = Urls.host(url) == "accounts.google.com" &&
         runCatching { java.net.URL(url).path }.getOrDefault("").let { p -> "oauth" in p || p.startsWith("/gsi/") || Regex("^(/v\\d+)?/signin/").containsMatchIn(p) }
-    fun address(input: String): String? = input.trim().takeIf { it.isNotEmpty() }?.let { Urls.normalize(it) ?: "https://duckduckgo.com/?q=" + URLEncoder.encode(it, "UTF-8") }
+    fun address(input: String, search: SearchEngine): String? = input.trim().takeIf { it.isNotEmpty() }?.let { Urls.normalize(it) ?: search.url + URLEncoder.encode(it, "UTF-8") }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -147,7 +153,8 @@ fun BrowserScreen(startUrl: String?, onClose: () -> Unit, onAnalyzing: () -> Uni
     var googleNotice by remember { mutableStateOf(false) }
     val focus = LocalFocusManager.current
 
-    fun go(text: String) { MediaSniffer.address(text)?.let { web?.loadUrl(it); address = it }; focus.clearFocus() }
+    val search by vm.search.collectAsStateWithLifecycle()
+    fun go(text: String) { MediaSniffer.address(text, search)?.let { web?.loadUrl(it); address = it }; focus.clearFocus() }
     fun closeWindow(w: WebView) {
         if (windows.size < 2 || !windows.remove(w)) return
         (w.parent as? ViewGroup)?.removeView(w); w.stopLoading(); w.destroy()

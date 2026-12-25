@@ -6,6 +6,12 @@ enum class ThemeMode { DARK, LIGHT, SYSTEM }
 
 enum class NetworkPolicy { ANY, WIFI_ONLY }
 
+/** Tarayıcının adres çubuğuna yazılan sözcüklerin arandığı yer. */
+enum class SearchEngine(val label: String, val url: String) {
+    GOOGLE("Google", "https://www.google.com/search?q="), YANDEX("Yandex", "https://yandex.com.tr/search/?text="),
+    BING("Bing", "https://www.bing.com/search?q="), DUCKDUCKGO("DuckDuckGo", "https://duckduckgo.com/?q=")
+}
+
 data class NovaSettings(
     val maxConcurrent: Int = 3,
     val connections: Int = 8,
@@ -29,7 +35,8 @@ data class NovaSettings(
     val keepHistory: Boolean = true,
     /** Görseller için ayrı klasör; boşsa [folderUri] geçerlidir. */
     val imageFolderUri: String = "",
-    val imageFolderLabel: String = ""
+    val imageFolderLabel: String = "",
+    val search: SearchEngine = SearchEngine.GOOGLE
 ) {
     /** Bu türün kaydedileceği seçili klasör; boşsa İndirilenler/Zembil. */
     fun folderFor(kind: MediaKind) = if (kind == MediaKind.IMAGE || kind == MediaKind.GALLERY) imageFolderUri.ifEmpty { folderUri } else folderUri

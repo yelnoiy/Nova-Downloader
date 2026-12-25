@@ -177,5 +177,13 @@ class ScreensTest {
         val r = com.nova.downloader.engine.Requests.images(m, listOf(1), NovaSettings()).single()
         assertTrue(r.fileName, r.fileName.startsWith("Dağlar")); assertEquals("dag.com", r.platform); assertEquals("https://dag.com/2", r.pageUrl); assertEquals("", r.folder)
     }
+    @Test @Config(qualifiers = "w400dp-h2300dp-xhdpi") fun `arama motoru secilir`() {
+        var s = NovaSettings()
+        show("ayar-arama") { SettingsScreen(s, { f -> s = f(s) }, storage, {}, {}, {}, {}, "2.0.8", true, UpdateState.Idle, {}, {}, {}, "", false, {}, null, {}) }
+        rule.onNodeWithText("Yandex").performClick(); assertEquals(SearchEngine.YANDEX, s.search)
+        val a = com.nova.downloader.browser.MediaSniffer::address
+        assertEquals("https://www.google.com/search?q=kedi+foto%C4%9Fraf%C4%B1", a(" kedi fotoğrafı ", SearchEngine.GOOGLE))
+        assertEquals("https://site.com", a("site.com", SearchEngine.GOOGLE)); assertNull(a(" ", SearchEngine.GOOGLE))
+    }
     @Test fun `logo`() = show("logo") { androidx.compose.foundation.layout.Column { for (id in listOf(R.mipmap.ic_launcher, com.nova.downloader.engine.R.drawable.ic_nova_notice)) androidx.compose.ui.viewinterop.AndroidView({ c -> android.widget.ImageView(c).apply { setImageResource(id) } }, Modifier.size(200.dp)) } }
 }
