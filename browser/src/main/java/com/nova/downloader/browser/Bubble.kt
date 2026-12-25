@@ -29,6 +29,9 @@ import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -203,12 +206,9 @@ class CollectActivity : ComponentActivity() {
         setContent {
             val theme by settings.settings.map { it.theme }.collectAsStateWithLifecycle(ThemeMode.DARK)
             val state by basket.state.collectAsStateWithLifecycle()
+            val collecting = rememberCollecting(basket)
             if (menu) NovaTheme(theme) {
-                Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = .5f)).clickable(null, null, onClick = ::finish).safeDrawingPadding().padding(16.dp), Alignment.BottomCenter) {
-                    Box(Modifier.widthIn(max = 520.dp).clickable(null, null) {}) {
-                        BasketPanel(state, ::pick, { basket.collect(it) }, basket::clear, { on -> basket.turn(on); if (on) Bubble.show(this@CollectActivity) else finish() })
-                    }
-                }
+                CollectWindow(::finish) { BasketPanel(state, ::pick, { basket.collect(it) }, basket::clear, { on -> collecting(on); if (!on) finish() }) }
             }
         }
     }
@@ -226,4 +226,10 @@ class CollectActivity : ComponentActivity() {
     private fun say(text: String) = Toast.makeText(applicationContext, text, Toast.LENGTH_SHORT).show()
 
     companion object { const val MENU = "menu" }
+}
+
+/** Diğer uygulamanın üstünde, altta duran pencere; dışına dokununca kapanır. */
+@Composable
+fun CollectWindow(onClose: () -> Unit, content: @Composable () -> Unit) = Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = .5f)).clickable(null, null, onClick = onClose).safeDrawingPadding().padding(16.dp), Alignment.BottomCenter) {
+    Box(Modifier.widthIn(max = 520.dp).verticalScroll(rememberScrollState()).clickable(null, null) {}) { content() }
 }

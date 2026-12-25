@@ -35,7 +35,7 @@ fun BasketPanel(s: BasketState, onPick: () -> Unit, onRetry: (String) -> Unit, o
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         SwitchRow("Fotoğraf toplama baloncuğu", "Gezerken fotoğrafları biriktirir, indirmez. Sonra aralarından seçersin.", s.on, onTurn)
         if (s.on && !s.bubble) {
-            Text("Baloncuğun diğer uygulamaların üzerinde durması için izin gerekiyor. Düğme soluksa ya da erişim reddedilirse: telefonun Ayarlar > Uygulamalar > Zembil sayfasında sağ üstteki üç noktadan \"Kısıtlanmış ayarlara izin ver\"i seç.", style = MaterialTheme.typography.bodySmall, color = nova.warn)
+            Text("Baloncuğun diğer uygulamaların üzerinde durması için izin gerekiyor. Düğme soluksa ya da erişim reddedilirse: telefonun Ayarlar > Uygulamalar > Zembil sayfasında sağ üstteki üç noktadan \"Kısıtlanmış ayarlara izin ver\" (ya da benzeri) seçeneğine dokun.", style = MaterialTheme.typography.bodySmall, color = nova.warn)
             GhostButton("İzin ver", { onTurn(true) }, Modifier.fillMaxWidth())
         }
         if (s.on) Text("Diğer uygulamalarda: sayfanın bağlantısını kopyalayıp baloncuğa dokun ya da Paylaş > Fotoğrafları topla'yı seç. Zembil'in tarayıcısında kendiliğinden toplar.", style = MaterialTheme.typography.bodySmall, color = nova.muted)

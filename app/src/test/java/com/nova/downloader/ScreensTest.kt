@@ -164,6 +164,14 @@ class ScreensTest {
         rule.onNodeWithText("Emin misin? Boşalt").performClick(); assertEquals(1, cleared)
         rule.runOnUiThread { s = s.copy(bubble = true); androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications() }; rule.mainClock.advanceTimeBy(600); rule.onNodeWithText("İzin ver").assertDoesNotExist()
     }
+    @Test fun `toplama penceresi dokunmayi alir`() {
+        val s = com.nova.downloader.analyzer.BasketState(on = true, last = com.nova.downloader.analyzer.Collected("https://site.com/x", 0, "Bu sayfada giriş gerekiyor."))
+        val turned = mutableListOf<Boolean>(); var closed = 0
+        show("topla-pencere") { com.nova.downloader.browser.CollectWindow({ closed++ }) { com.nova.downloader.browser.BasketPanel(s, {}, {}, {}, { turned += it }) } }
+        rule.onNodeWithText("İzin ver").performClick(); assertEquals(listOf(true), turned)
+        rule.onNodeWithText("Fotoğraf toplama baloncuğu").performClick(); assertEquals(listOf(true, false), turned); assertEquals(0, closed)
+        rule.onRoot().performTouchInput { click(androidx.compose.ui.geometry.Offset(200f, 100f)) }; assertEquals(1, closed)
+    }
     @Test fun `toplanan gorselin adi kendi sayfasindan gelir`() {
         val m = MediaAnalysis("https://a", MediaKind.GALLERY, "Toplanan fotoğraflar", "2 sayfa", images = listOf(ImageItem("https://i/1.jpg", pageUrl = "https://kus.com/1", title = "Kuşlar"), ImageItem("https://i/2.jpg", pageUrl = "https://dag.com/2", title = "Dağlar")), collected = true)
         val r = com.nova.downloader.engine.Requests.images(m, listOf(1), NovaSettings()).single()
