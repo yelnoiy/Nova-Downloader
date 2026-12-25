@@ -23,7 +23,7 @@ class AppTest {
     @Test fun `uygulama acilir ve sekmeler gezilir`() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             rule.waitUntil(20_000) { rule.onAllNodesWithText("Zembile ne koyalım?").fetchSemanticsNodes().isNotEmpty() }
-            for ((tab, text) in listOf("Video ara" to "Videoyu bul", "Ana Sayfa" to "Zembile ne koyalım?", "Görsel ara" to "Görselleri bul", "İndirmeler" to "Kitaplık", "Ayarlar" to "Klasör seç")) {
+            for ((tab, text) in listOf("Video ara" to "Videoyu bul", "Ana Sayfa" to "Zembile ne koyalım?", "Görsel ara" to "Görselleri bul", "İndirmeler" to "Kitaplık", "Ayarlar" to "Aynı anda indirme")) {
                 if (tab.endsWith(" ara")) rule.onNodeWithText(tab).performClick() else tab(tab)
                 rule.waitUntil(10_000) { rule.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() }
                 scenario.onActivity { it.shot("uygulama-$tab") }
