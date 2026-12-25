@@ -12,6 +12,7 @@ import com.nova.downloader.core.NovaSettings
 import com.nova.downloader.core.Quality
 import com.nova.downloader.core.SubtitleFormat
 import com.nova.downloader.core.Transport
+import com.nova.downloader.core.Urls
 import com.nova.downloader.core.VideoSource
 import com.nova.downloader.database.DownloadEntity
 
@@ -53,8 +54,8 @@ object Requests {
     fun images(m: MediaAnalysis, picked: List<Int>, s: NovaSettings): List<DownloadEntity> = picked.map { i ->
         val item = m.images[i]
         DownloadEntity(
-            url = item.url, pageUrl = m.pageUrl, title = m.title, fileName = imageName(m, i, s), folder = m.folder.orEmpty(), kind = MediaKind.IMAGE, transport = Transport.HTTP,
-            thumbnail = item.thumbUrl, platform = m.platform, quality = item.width?.let { w -> item.height?.let { "$w×$it" } }, headers = headersToJson(item.headers), totalBytes = item.sizeBytes ?: -1
+            url = item.url, pageUrl = item.pageUrl ?: m.pageUrl, title = item.title ?: m.title, fileName = imageName(m, i, s), folder = m.folder.orEmpty(), kind = MediaKind.IMAGE, transport = Transport.HTTP,
+            thumbnail = item.thumbUrl, platform = item.pageUrl?.let(Urls::host) ?: m.platform, quality = item.width?.let { w -> item.height?.let { "$w×$it" } }, headers = headersToJson(item.headers), totalBytes = item.sizeBytes ?: -1
         )
     }
 
@@ -66,7 +67,7 @@ object Requests {
 
     private fun imageName(m: MediaAnalysis, i: Int, s: NovaSettings): String {
         val ext = FileTypes.extOf(m.images[i].url).takeIf { it in FileTypes.image }
-        val name = Names.apply(s.imageTemplate, m.title, m.author, m.platform, index = if (m.images.size > 1) i + 1 else null)
+        val name = Names.apply(s.imageTemplate, m.images[i].title ?: m.title, m.author, m.images[i].pageUrl?.let(Urls::host) ?: m.platform, index = if (m.images.size > 1) i + 1 else null)
         return if (ext == null) name else "$name.$ext"
     }
 

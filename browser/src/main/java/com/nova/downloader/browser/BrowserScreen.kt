@@ -38,6 +38,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import com.nova.downloader.analyzer.AnalysisSession
 import com.nova.downloader.analyzer.HtmlParser
+import com.nova.downloader.analyzer.ImageBasket
 import com.nova.downloader.analyzer.InstagramEmbed
 import com.nova.downloader.analyzer.PageSniffer
 import com.nova.downloader.analyzer.SniffedMedia
@@ -51,7 +52,13 @@ import dagger.Module
 import dagger.hilt.InstallIn
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.components.SingletonComponent
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONTokener
 import java.net.URLEncoder
 import javax.inject.Inject
@@ -78,7 +85,8 @@ abstract class BrowserModule {
 }
 
 @HiltViewModel
-class BrowserViewModel @Inject constructor(private val session: AnalysisSession) : ViewModel() {
+class BrowserViewModel @Inject constructor(private val session: AnalysisSession, val basket: ImageBasket) : ViewModel() {
+    fun pickCollected() = session.collected(basket.state.value.items)
     fun analyze(url: String) = session.submit(url)
     fun present(page: String, title: String, videos: List<SniffedMedia>, images: List<ImageItem>) = session.present(page, title, videos, images)
 }
@@ -96,6 +104,23 @@ object MediaSniffer {
         return post?.items.orEmpty().filter { !it.isVideo }.mapNotNull { p -> p.image?.let { ImageItem(it, p.thumb ?: it, width = p.width, height = p.height, headers = mapOf("Referer" to "https://www.instagram.com/")) } }
             .ifEmpty { HtmlParser.parse(html, page).images }
     }
+    /**
+     * Sayfada yüklenmiş, daha önce bildirilmemiş görselleri küçük bir HTML olarak verir; sayfayı değiştirmez.
+     * Liste boşaltılınca (tur değişince) aynı sayfadakiler yeniden bildirilir.
+     */
+    fun newImages(round: Int) = """(function(tur){
+  var s=window.__zembilToplanan; if(!s||s.tur!==tur) s=window.__zembilToplanan={tur:tur,gorulen:{}};
+  var out=[], imgs=document.images;
+  for(var k=0;k<imgs.length&&out.length<150;k++){ var i=imgs[k], u=i.currentSrc||i.src;
+    if(!/^https?:/.test(u)||s.gorulen[u]||!i.complete||!i.naturalWidth) continue;
+    s.gorulen[u]=1;
+    var a=i.closest('a'), big=a&&/^https?:[^?#]*\.(jpe?g|png|webp|gif|avif)([?#]|$)/i.test(a.href);
+    if(!big&&(i.naturalWidth<200||i.naturalHeight<200)) continue;
+    var h=i.parentNode&&i.parentNode.tagName==='PICTURE'?i.parentNode.outerHTML:i.outerHTML;
+    out.push(big?'<a href="'+a.href.replace(/"/g,'%22')+'">'+h+'</a>':h) }
+  return out.join('\n') })($round)"""
+    /** [newImages] sonucundaki görseller. Öğedeki genişlik ekrandaki boydur, dosyanınki değil; o yüzden atılır. */
+    fun collected(html: String, page: String): List<ImageItem> = if (html.isBlank()) emptyList() else HtmlParser.parse(html, page).images.map { it.copy(width = null, height = null) }
     /** Bazı oynatıcılar dosyayı adreste aralık vererek parça parça ister; aralık atılınca tam dosya kalır. */
     fun whole(url: String): String = if ("bytestart=" !in url) url else url.replace(Regex("[?&](bytestart|byteend)=\\d*"), "").let { if ('?' in it) it else it.replaceFirst('&', '?') }
     /** Google, uygulama içi tarayıcılarda (WebView) hesabıyla girişe izin vermez; bu sayfalar açılırsa giriş hiç tamamlanmaz. */
@@ -144,6 +169,23 @@ fun BrowserScreen(startUrl: String?, onClose: () -> Unit, onAnalyzing: () -> Uni
         override fun window(): WebView? = if (windows.size >= MAX_WINDOWS) null else open(host)
         override fun close(w: WebView) { w.post { closeWindow(w) } }
     }).also { host.addView(it); windows += it; web = it }
+    val collected by vm.basket.state.collectAsStateWithLifecycle()
+    val collecting = rememberCollecting(vm.basket)
+    var basketSheet by remember { mutableStateOf(false) }
+    // Toplama açıkken kaydırdıkça yüklenen görseller de alınsın diye sayfaya aralıklarla bakılır.
+    LaunchedEffect(collected.on, collected.round) {
+        while (collected.on) {
+            delay(1000)
+            val w = web ?: continue
+            val at = w.url?.takeIf(Urls::isValid) ?: continue
+            val name = w.title.orEmpty()
+            val raw = CompletableDeferred<String?>()
+            w.evaluateJavascript(MediaSniffer.newImages(collected.round)) { raw.complete(it) }
+            // Pencere bu arada kapandıysa yanıt hiç gelmez.
+            val text = withTimeoutOrNull(5_000) { raw.await() } ?: continue
+            withContext(Dispatchers.Default) { vm.basket.add(at, name, MediaSniffer.collected(runCatching { JSONTokener(text).nextValue() as? String }.getOrNull().orEmpty(), at)) }
+        }
+    }
     BackHandler { back() }
     DisposableEffect(Unit) { onDispose { CookieManager.getInstance().flush(); windows.forEach { it.stopLoading(); it.destroy() }; windows.clear(); web = null } }
 
@@ -172,6 +214,7 @@ fun BrowserScreen(startUrl: String?, onClose: () -> Unit, onAnalyzing: () -> Uni
         Row(Modifier.fillMaxWidth().background(nova.surface).padding(horizontal = 6.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             IconBtn(NovaIcons.Back, "Önceki sayfa", { back() }, enabled = canBack || windows.size > 1)
             IconBtn(NovaIcons.Forward, "Sonraki sayfa", { web?.goForward() }, enabled = canForward)
+            IconBtn(NovaIcons.Image, if (collected.on) "Fotoğraf toplanıyor" else "Fotoğraf topla", { basketSheet = true }, tint = if (collected.on) nova.accentText else nova.text, badge = collected.items.size)
             Spacer(Modifier.weight(1f))
             PrimaryButton(if (found.isEmpty()) "Medyayı bul" else "${found.size} video/ses bulundu", {
                 val w = web ?: return@PrimaryButton
@@ -184,6 +227,9 @@ fun BrowserScreen(startUrl: String?, onClose: () -> Unit, onAnalyzing: () -> Uni
                 }
             }, icon = NovaIcons.Download, enabled = page.isNotEmpty())
         }
+    }
+    if (basketSheet) ModalBottomSheet({ basketSheet = false }, containerColor = nova.surface) {
+        BasketPanel(collected, { basketSheet = false; vm.pickCollected(); onAnalyzing() }, { vm.basket.collect(it) }, vm.basket::clear, collecting, Modifier.padding(bottom = 16.dp))
     }
     if (sheet) ModalBottomSheet({ sheet = false }, containerColor = nova.surface) {
         FoundSheet(found.keys.sortedBy { FileTypes.extOf(it) !in FileTypes.manifest }, images, { v, i -> sheet = false; vm.present(page, title, v.map { SniffedMedia(it, found[it].orEmpty()) }, i); onAnalyzing() }, { sheet = false; vm.analyze(page); onAnalyzing() })

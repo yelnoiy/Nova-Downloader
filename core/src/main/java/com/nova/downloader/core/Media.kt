@@ -66,7 +66,10 @@ data class ImageItem(
     val height: Int? = null,
     val sizeBytes: Long? = null,
     val headers: Map<String, String> = emptyMap(),
-    val fileName: String? = null
+    val fileName: String? = null,
+    /** Farklı sayfalardan toplanan görsellerde her birinin kendi sayfası ve başlığı. */
+    val pageUrl: String? = null,
+    val title: String? = null
 )
 
 data class FileItem(val url: String, val name: String, val sizeBytes: Long?, val mime: String?, val headers: Map<String, String> = emptyMap())
@@ -87,7 +90,9 @@ data class MediaAnalysis(
     /** Sayfada oynatıcı izi var ama video adresi HTML'de yok; sayfa çalıştırılırsa bulunabilir. */
     val maybeVideo: Boolean = false,
     /** Yalnızca ad ve kapak biliniyor; kaliteler arkada okunuyor. */
-    val pending: Boolean = false
+    val pending: Boolean = false,
+    /** Gezerken farklı sayfalardan toplanan görseller. */
+    val collected: Boolean = false
 )
 
 /** Bir sitenin bağlantısını tanıyıp medya listesine çevirir. */

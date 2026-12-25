@@ -274,6 +274,15 @@ class AnalysisSession @Inject constructor(private val analyzer: UniversalAnalyze
         }
     }
 
+    /** Toplanan görselleri seçme ekranında açar. O anki liste gösterilir; sonradan eklenenler seçimi kaydırmaz. */
+    fun collected(items: List<ImageItem>) {
+        if (items.isEmpty()) return
+        val target = states.getValue(Section.IMAGE)
+        if (target.value is AnalysisState.Loading) stop()
+        target.value = AnalysisState.Ready(MediaAnalysis("${items.last().pageUrl ?: items.last().url}#toplanan-${System.nanoTime()}", MediaKind.GALLERY, "Toplanan fotoğraflar", "${items.mapNotNull { it.pageUrl }.distinct().size} sayfa", images = items, collected = true))
+        _route.value = Section.IMAGE
+    }
+
     private suspend fun show(media: MediaAnalysis, origin: MutableStateFlow<AnalysisState>, from: Section?) {
         val target = when {
             from == Section.IMAGE && media.images.isNotEmpty() -> Section.IMAGE

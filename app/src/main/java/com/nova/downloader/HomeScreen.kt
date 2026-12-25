@@ -50,6 +50,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import com.nova.downloader.analyzer.AnalysisSession
 import com.nova.downloader.analyzer.AnalysisState
+import com.nova.downloader.analyzer.ImageBasket
+import com.nova.downloader.browser.BasketPanel
+import com.nova.downloader.browser.rememberCollecting
 import com.nova.downloader.core.*
 import com.nova.downloader.database.DownloadDao
 import com.nova.downloader.database.DownloadEntity
@@ -70,7 +73,7 @@ import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 @HiltViewModel
-class HomeViewModel @Inject constructor(private val session: AnalysisSession, private val manager: DownloadManager, dao: DownloadDao, private val repo: SettingsRepository, private val updates: UpdateCenter) : ViewModel() {
+class HomeViewModel @Inject constructor(private val session: AnalysisSession, private val manager: DownloadManager, dao: DownloadDao, private val repo: SettingsRepository, private val updates: UpdateCenter, val basket: ImageBasket) : ViewModel() {
     val state = session.home
     val live = manager.live
     val active = dao.observeActive().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -78,6 +81,7 @@ class HomeViewModel @Inject constructor(private val session: AnalysisSession, pr
     val settings = repo.settings.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), NovaSettings(clipboardWatch = false))
     val update = updates.state
     fun analyze(url: String) = session.submit(url)
+    fun pickCollected() = session.collected(basket.state.value.items)
     fun clear() = session.clear(null)
     fun download(m: MediaAnalysis, done: () -> Unit) = viewModelScope.launch { manager.enqueue(listOf(Requests.file(m, m.file!!))); session.clear(null); done() }
     fun getUpdate() = updates.download()
@@ -94,11 +98,13 @@ fun HomeRoute(onTab: (String) -> Unit, onBrowse: (String?) -> Unit, onQueued: ()
     val live by vm.live.collectAsStateWithLifecycle()
     val settings by vm.settings.collectAsStateWithLifecycle()
     val update by vm.update.collectAsStateWithLifecycle()
+    val collected by vm.basket.state.collectAsStateWithLifecycle()
+    val collecting = rememberCollecting(vm.basket)
     // Android panoyu yalnızca pencere odaktayken okutur.
     val focused = LocalWindowInfo.current.isWindowFocused
     var clip by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(focused, settings.clipboardWatch) { clip = if (focused && settings.clipboardWatch) Urls.extract(Clipboard.text(context)) else null }
-    HomeScreen(state, active, live, if (settings.keepHistory) recent else emptyList(), remember(recent) { readStorage() }, clip, vm::analyze, vm::clear, { vm.download(it, onQueued) }, onTab, onBrowse, { openDownload(context, it, recent, onPlay, onView) }) {
+    HomeScreen(state, active, live, if (settings.keepHistory) recent else emptyList(), remember(recent) { readStorage() }, clip, vm::analyze, vm::clear, { vm.download(it, onQueued) }, onTab, onBrowse, { openDownload(context, it, recent, onPlay, onView) }, { BasketPanel(collected, vm::pickCollected, { vm.basket.collect(it) }, vm.basket::clear, collecting) }) {
         if (update is UpdateState.Available || update is UpdateState.Downloading || update is UpdateState.Ready) Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             UpdatePanel("", true, update, {}, vm::getUpdate, { context.startActivity(vm.installIntent(it)) }, null) {}
             if (update is UpdateState.Available) GhostButton("Bu sürümü atla", { vm.skipUpdate() })
@@ -109,7 +115,7 @@ fun HomeRoute(onTab: (String) -> Unit, onBrowse: (String?) -> Unit, onQueued: ()
 @Composable
 fun HomeScreen(
     state: AnalysisState, active: List<DownloadEntity>, live: Map<Long, LiveProgress>, recent: List<DownloadEntity>, storage: Storage, clip: String?,
-    onAnalyze: (String) -> Unit, onClear: () -> Unit, onDownloadFile: (MediaAnalysis) -> Unit, onTab: (String) -> Unit, onBrowse: (String?) -> Unit, onOpen: (DownloadEntity) -> Unit, update: @Composable () -> Unit = {}
+    onAnalyze: (String) -> Unit, onClear: () -> Unit, onDownloadFile: (MediaAnalysis) -> Unit, onTab: (String) -> Unit, onBrowse: (String?) -> Unit, onOpen: (DownloadEntity) -> Unit, collector: @Composable () -> Unit = {}, update: @Composable () -> Unit = {}
 ) {
     var url by rememberSaveable { mutableStateOf("") }
     var ignored by rememberSaveable { mutableStateOf<String?>(null) }
@@ -163,6 +169,7 @@ fun HomeScreen(
                 KindTile(MediaKind.IMAGE, "Görsel ara", "Siteler ve giriş", Modifier.weight(1f).fillMaxHeight()) { onTab("gorsel") }
             }
         }
+        item { collector() }
         if (active.isNotEmpty()) {
             item { SectionTitle("Yolda olanlar") }
             items(active.take(3), key = { "a${it.id}" }) { d -> MiniRow(d, live[d.id], { onTab("indirmeler") }, Modifier.animateItem()) }

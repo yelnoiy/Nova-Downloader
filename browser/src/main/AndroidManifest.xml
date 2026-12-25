@@ -1,0 +1,18 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <application>
+        <!-- Pano yalnizca odaktaki pencereden okunabildigi icin baloncuga dokununca bu saydam pencere acilir. -->
+        <activity android:name=".CollectActivity" android:exported="true" android:taskAffinity="" android:excludeFromRecents="true" android:theme="@style/Theme.Zembil.Saydam">
+            <intent-filter android:label="Fotoğrafları topla">
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+        </activity>
+        <service android:name=".BubbleService" android:exported="false" android:foregroundServiceType="specialUse">
+            <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="Kullanicinin actigi, diger uygulamalarin uzerinde duran fotograf toplama baloncugu" />
+        </service>
+    </application>
+</manifest>

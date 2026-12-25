@@ -152,5 +152,22 @@ class ScreensTest {
         for (u in listOf(tree, "$tree/document/primary%3AIDM%2Fa.mp4")) assertEquals(want, chosenFolder(u).toString())
         for (u in listOf(null, "", "content://media/external/downloads/5")) assertNull(chosenFolder(u))
     }
+    @Test @Config(qualifiers = "w400dp-h1300dp-xhdpi") fun `fotograf toplama paneli`() {
+        val items = List(12) { ImageItem("https://i/$it.jpg", pageUrl = "https://site.com/x") }
+        var s by androidx.compose.runtime.mutableStateOf(com.nova.downloader.analyzer.BasketState(on = true, items = items, last = com.nova.downloader.analyzer.Collected("https://site.com/x", 5)))
+        var picked = 0; var cleared = 0; val turned = mutableListOf<Boolean>()
+        show("ana-topla") { HomeScreen(AnalysisState.Idle, emptyList(), emptyMap(), emptyList(), storage, null, {}, {}, {}, {}, {}, {}, { com.nova.downloader.browser.BasketPanel(s, { picked++ }, {}, { cleared++ }, { turned += it }) }) }
+        rule.onNodeWithText("İzin ver").performClick(); assertEquals(listOf(true), turned)
+        rule.onNodeWithText("12 fotoğraftan seç").performClick(); assertEquals(1, picked)
+        rule.onNodeWithText("Listeyi boşalt").performClick(); assertEquals(0, cleared); rule.mainClock.advanceTimeBy(300)
+        save("ana-topla-alt")
+        rule.onNodeWithText("Emin misin? Boşalt").performClick(); assertEquals(1, cleared)
+        rule.runOnUiThread { s = s.copy(bubble = true); androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications() }; rule.mainClock.advanceTimeBy(600); rule.onNodeWithText("İzin ver").assertDoesNotExist()
+    }
+    @Test fun `toplanan gorselin adi kendi sayfasindan gelir`() {
+        val m = MediaAnalysis("https://a", MediaKind.GALLERY, "Toplanan fotoğraflar", "2 sayfa", images = listOf(ImageItem("https://i/1.jpg", pageUrl = "https://kus.com/1", title = "Kuşlar"), ImageItem("https://i/2.jpg", pageUrl = "https://dag.com/2", title = "Dağlar")), collected = true)
+        val r = com.nova.downloader.engine.Requests.images(m, listOf(1), NovaSettings()).single()
+        assertTrue(r.fileName, r.fileName.startsWith("Dağlar")); assertEquals("dag.com", r.platform); assertEquals("https://dag.com/2", r.pageUrl); assertEquals("", r.folder)
+    }
     @Test fun `logo`() = show("logo") { androidx.compose.foundation.layout.Column { for (id in listOf(R.mipmap.ic_launcher, com.nova.downloader.engine.R.drawable.ic_nova_notice)) androidx.compose.ui.viewinterop.AndroidView({ c -> android.widget.ImageView(c).apply { setImageResource(id) } }, Modifier.size(200.dp)) } }
 }
