@@ -31,10 +31,22 @@ class VideoSiteAdapter(
     override fun matches(url: String) = domains.isEmpty() || Urls.hostIs(url, *domains.toTypedArray())
 
     override suspend fun analyze(url: String): MediaAnalysis? {
+        // YouTube'un oynatıcı kodunu çözmek telefonda uzun sürer; önce ona gerek duymayan yol denenir. Oturum açıkken o yol yoktur.
+        if (id == "youtube") {
+            val quick = try { read(url, false) } catch (e: NovaException) { if (e.kind in setOf(ErrorKind.NETWORK, ErrorKind.TIMEOUT, ErrorKind.RATE_LIMITED)) throw e else null }
+            val best = quick?.videos?.maxOfOrNull { v -> v.qualities.maxOfOrNull { it.height } ?: 0 } ?: 0
+            // Yalnızca düşük kalite geldiyse eksik olabilir; tam okuma daha iyisini bulmazsa eldeki gösterilir.
+            if (best > LOW || quick != null && quick.kind == MediaKind.AUDIO) return quick
+            if (quick != null) return try { read(url, true) } catch (e: NovaException) { quick }
+        }
+        return read(url, true)
+    }
+
+    private suspend fun read(url: String, js: Boolean): MediaAnalysis {
         var loggedIn = false
         val out = cookies.use(url) { file ->
             loggedIn = file != null
-            yt.run(url, buildList {
+            yt.run(url, js = js || loggedIn, args = buildList {
                 add("--dump-single-json" to null); add("--no-playlist" to null); add("--playlist-items" to "1:20")
                 add("--no-warnings" to null); add("--socket-timeout" to "20")
                 file?.let { add("--cookies" to it.path) }
@@ -46,6 +58,8 @@ class VideoSiteAdapter(
     }
 
     companion object {
+        private const val LOW = 360
+
         fun all(yt: YtDlp, cookies: CookieFile, infos: InfoCache, fetcher: PageFetcher, ig: InstagramReader) = listOf<PlatformAdapter>(
             VideoSiteAdapter("youtube", "YouTube", listOf("youtube.com", "youtu.be"), yt, cookies, infos),
             ArchiveAdapter(fetcher),

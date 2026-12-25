@@ -51,6 +51,7 @@ import com.nova.downloader.core.*
 import com.nova.downloader.engine.DownloadManager
 import com.nova.downloader.engine.Notices
 import com.nova.downloader.engine.Tray
+import com.nova.downloader.engine.YtDlp
 import com.nova.downloader.image.ImageRoute
 import com.nova.downloader.settings.SettingsRoute
 import com.nova.downloader.settings.UpdateCenter
@@ -84,6 +85,10 @@ class MainViewModel @Inject constructor(repo: SettingsRepository, private val se
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
     private val vm: MainViewModel by viewModels()
+    @Inject lateinit var yt: YtDlp
+
+    override fun onStart() { super.onStart(); yt.keepReady(true) }
+    override fun onStop() { yt.keepReady(false); super.onStop() }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)

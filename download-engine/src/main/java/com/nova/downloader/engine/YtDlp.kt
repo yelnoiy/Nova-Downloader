@@ -1,5 +1,6 @@
 package com.nova.downloader.engine
 
+import android.app.ActivityManager
 import android.content.Context
 import com.nova.downloader.core.AudioFormat
 import com.nova.downloader.core.Container
@@ -15,12 +16,18 @@ import com.yausername.youtubedl_android.YoutubeDL
 import com.yausername.youtubedl_android.YoutubeDLException
 import com.yausername.youtubedl_android.YoutubeDLRequest
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -29,6 +36,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.io.IOException
 import java.security.MessageDigest
 import java.util.UUID
 import javax.inject.Inject
@@ -36,11 +44,16 @@ import javax.inject.Singleton
 
 /** yt-dlp sürecini çalıştıran katman; testlerde yerine sahtesi konabilir. */
 interface YtDlp {
-    /** Standart çıktıyı döndürür. Coroutine iptal edilirse süreç sonlandırılır. */
-    suspend fun run(url: String, args: List<Pair<String, String?>>, onLine: ((String) -> Unit)? = null): String
+    /**
+     * Standart çıktıyı döndürür. Coroutine iptal edilirse süreç sonlandırılır.
+     * [js] false ise YouTube'un oynatıcı kodu çözülmez: çok daha hızlıdır ama bazı videolarda sonuç vermeyebilir.
+     */
+    suspend fun run(url: String, args: List<Pair<String, String?>>, js: Boolean = true, onLine: ((String) -> Unit)? = null): String
     suspend fun version(): String?
     /** İlk kullanımı bekletmemek için altyapıyı önceden açar. */
     suspend fun prepare() {}
+    /** Uygulama ekrandayken bir süreç işe hazır bekletilir. */
+    fun keepReady(on: Boolean) {}
     /** Birkaç gündür güncellenmediyse true. */
     fun stale(): Boolean = false
     /** true: yeni sürüm kuruldu. */
@@ -56,6 +69,59 @@ class AndroidYtDlp @Inject constructor(@ApplicationContext private val context: 
     private val prefs by lazy { context.getSharedPreferences("ytdlp", Context.MODE_PRIVATE) }
 
     override suspend fun prepare() = ensureReady()
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val spareLock = Any()
+    private var spare: ReadyPython? = null
+    @Volatile private var wanted = false
+    private var closing: Job? = null
+    private val lowMemory by lazy { context.getSystemService(ActivityManager::class.java).isLowRamDevice }
+
+    override fun keepReady(on: Boolean) {
+        wanted = on
+        closing?.cancel()
+        // Kısa süre başka uygulamaya geçip bağlantı kopyalayan kullanıcı döndüğünde süreç hâlâ hazırdır.
+        closing = scope.launch { if (on) refill() else { delay(KEEP_MS); drop() } }
+    }
+
+    private suspend fun refill() {
+        if (!wanted || lowMemory) return
+        // Hazırlık yalnızca hız içindir; hangi nedenle olmazsa olsun uygulamayı durdurmaz, iş eski yoldan yapılır.
+        try { ensureReady() } catch (e: CancellationException) { throw e } catch (e: Exception) { return } catch (e: LinkageError) { return }
+        synchronized(spareLock) {
+            if (!wanted || updating.value || spare?.alive == true) return
+            spare = try { ReadyPython(File(native, "libpython.so").path, File(context.noBackupFilesDir, "hazir.py"), ytDlp, env) } catch (e: IOException) { null }
+        }
+    }
+
+    private fun take(): ReadyPython? = synchronized(spareLock) { spare?.takeIf { it.alive && !updating.value }.also { spare = null } }
+    private fun drop() = synchronized(spareLock) { spare?.close(); spare = null }
+
+    // YoutubeDL.init'in kurduğu klasörler ve verdiği ortam; kütüphane bunları dışarı açmaz.
+    private val native get() = context.applicationInfo.nativeLibraryDir
+    private val base get() = File(context.noBackupFilesDir, YoutubeDL.baseName)
+    private val ytDlp get() = File(base, "${YoutubeDL.ytdlpDirName}/${YoutubeDL.ytdlpBin}")
+    private val env: Map<String, String> get() {
+        val packages = File(base, "packages"); val home = File(packages, "python/usr").path
+        return mapOf(
+            "LD_LIBRARY_PATH" to listOf("python", "ffmpeg", "aria2c").joinToString(":") { File(packages, "$it/usr/lib").path },
+            "SSL_CERT_FILE" to "$home/etc/tls/cert.pem", "PATH" to "${System.getenv("PATH")}:$native",
+            "PYTHONHOME" to home, "HOME" to home, "TMPDIR" to context.cacheDir.path
+        )
+    }
+
+    /** Hazır süreç yoksa ya da işi alamadıysa null döner. */
+    private suspend fun runReady(url: String, args: List<Pair<String, String?>>, js: Boolean, onLine: ((String) -> Unit)?): String? {
+        val process = take() ?: return null
+        try {
+            val all = args + listOfNotNull(if (js) "--js-runtimes" to "quickjs:$native/libqjs.so" else null, "--ffmpeg-location" to "$native/libffmpeg.so")
+            val r = runInterruptible(Dispatchers.IO) { process.run(all.flatMap { (k, v) -> listOfNotNull(k, v) } + url, onLine) }
+            if (!r.accepted) return null
+            if (r.code != 0) throw Errors.fromYtDlp(r.err)
+            return r.out
+        } finally { process.close() }
+    }
+
     override fun stale() = System.currentTimeMillis() - prefs.getLong("guncellendi", 0) > 2 * 86_400_000L
 
     private suspend fun ensureReady() = init.withLock {
@@ -71,18 +137,19 @@ class AndroidYtDlp @Inject constructor(@ApplicationContext private val context: 
         ready = true
     }
 
-    override suspend fun run(url: String, args: List<Pair<String, String?>>, onLine: ((String) -> Unit)?): String {
+    override suspend fun run(url: String, args: List<Pair<String, String?>>, js: Boolean, onLine: ((String) -> Unit)?): String {
         if (!Urls.isValid(url)) throw NovaException(ErrorKind.INVALID_URL)
         ensureReady()
         // Dosyası değiştirilirken başlatmamak için kısa süre beklenir; takılı kalan güncelleme indirmeyi durdurmaz.
         withTimeoutOrNull(15_000) { updating.first { !it } }
-        val request = YoutubeDLRequest(url)
         // Verilmezse kütüphane --no-cache-dir ekler ve YouTube'un oynatıcı kodu her seferinde baştan indirilip çözülür.
-        request.addOption("--cache-dir", File(context.cacheDir, "yt-dlp").path)
-        args.forEach { (k, v) -> if (v == null) request.addOption(k) else request.addOption(k, v) }
+        val all = listOf("--cache-dir" to File(context.cacheDir, "yt-dlp").path) + args
         val id = UUID.randomUUID().toString()
         running.update { it + 1 }
         try {
+            runReady(url, all, js, onLine)?.let { return it }
+            val request = YoutubeDLRequest(url)
+            all.forEach { (k, v) -> if (v == null) request.addOption(k) else request.addOption(k, v) }
             return runInterruptible(Dispatchers.IO) {
                 YoutubeDL.execute(request, id, false, onLine?.let { f -> { _: Float, _: Long, line: String -> f(line) } }).out
             }
@@ -95,8 +162,12 @@ class AndroidYtDlp @Inject constructor(@ApplicationContext private val context: 
         } finally {
             running.update { it - 1 }
             YoutubeDL.destroyProcessById(id)
+            // Sıradaki iş (çoğunlukla az önce okunan videonun indirilmesi) de beklemesin.
+            scope.launch { refill() }
         }
     }
+
+    private companion object { const val KEEP_MS = 3 * 60_000L }
 
     override suspend fun version(): String? { ensureReady(); return YoutubeDL.versionName(context) ?: YoutubeDL.version(context) }
 
@@ -104,11 +175,12 @@ class AndroidYtDlp @Inject constructor(@ApplicationContext private val context: 
         ensureReady()
         return withContext(Dispatchers.IO) {
             running.first { it == 0 }
-            updating.value = true
+            // Hazır süreç eski dosyayı okumaya devam ederdi.
+            updating.value = true; drop()
             try {
                 (YoutubeDL.updateYoutubeDL(context) == YoutubeDL.UpdateStatus.DONE).also { prefs.edit().putLong("guncellendi", System.currentTimeMillis()).apply() }
             } catch (e: YoutubeDLException) { throw NovaException(ErrorKind.NETWORK, "Medya altyapısı güncellenemedi.", cause = e) }
-            finally { updating.value = false }
+            finally { updating.value = false; scope.launch { refill() } }
         }
     }
 }

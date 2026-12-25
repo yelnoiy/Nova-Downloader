@@ -17,21 +17,28 @@ class InstagramReader(private val fetcher: PageFetcher, private val sniffer: Pag
     // Video ve görsel adaptörü aynı bağlantıyı peş peşe dener; ilki bulamadıysa ikincisi aynı sayfaları yeniden açmaz.
     @Volatile private var missed: Pair<String, Long>? = null
 
-    suspend fun read(url: String): Pair<String, InstagramPost>? {
+    /** Doğrudan isteğin sonucu. [video]: gönderi video ama adresi sayfada yok. [read]: sayfa okunabildi, tarayıcıda açmak yeni bir şey vermez. */
+    data class Quick(val code: String?, val post: InstagramPost?, val video: Boolean, val read: Boolean)
+
+    /** Az önce hiçbir yerde bulunamadıysa null döner. */
+    suspend fun quick(url: String): Quick? {
         missed?.let { (u, at) -> missed = null; if (u == url && System.nanoTime() - at < REPEAT_NS) return null }
-        return find(url).also { if (it == null) missed = url to System.nanoTime() }
+        val code = InstagramEmbed.code(url) ?: if (InstagramEmbed.isShareLink(url)) quiet { InstagramEmbed.code(fetcher.open(url).url) } else return Quick(null, null, false, true)
+        val post = code?.let { quiet { InstagramEmbed.parse(fetcher.text(embed(it), OPEN)) } }
+        val hidden = post != null && !post.partial && post.items.size == 1 && post.items[0].let { it.isVideo && it.video == null }
+        return Quick(code, good(url, post), hidden || InstagramEmbed.isVideoLink(url), hidden)
     }
 
-    private suspend fun find(url: String): Pair<String, InstagramPost>? {
-        val code = InstagramEmbed.code(url) ?: if (InstagramEmbed.isShareLink(url)) quiet { InstagramEmbed.code(fetcher.open(url).url) } else return null
-        fun good(p: InstagramPost?) = p?.takeIf { it.complete && !(InstagramEmbed.isVideoLink(url) && it.items.none { i -> i.isVideo }) }
-        val embed = "$base/p/$code/embed/captioned/"
-        if (code != null) {
-            good(quiet { InstagramEmbed.parse(fetcher.text(embed, OPEN)) })?.let { return code to it }
-            shown(embed, code, ::good)?.let { return code to it }
-        }
-        return shown(if (code != null) "$base/p/$code/" else url, code, ::good)?.let { (code ?: "gonderi") to it }
+    /** Sayfaları telefonun tarayıcısında açar; saniyeler sürebilir. */
+    suspend fun slow(url: String, quick: Quick): Pair<String, InstagramPost>? {
+        val code = quick.code
+        if (code == null && !InstagramEmbed.isShareLink(url)) return null
+        if (code != null && !quick.read) shown(embed(code), code) { good(url, it) }?.let { return code to it }
+        return shown(if (code != null) "$base/p/$code/" else url, code) { good(url, it) }?.let { (code ?: "gonderi") to it }.also { if (it == null) missed = url to System.nanoTime() }
     }
+
+    private fun embed(code: String) = "$base/p/$code/embed/captioned/"
+    private fun good(url: String, p: InstagramPost?) = p?.takeIf { it.complete && !(InstagramEmbed.isVideoLink(url) && it.items.none { i -> i.isVideo }) }
 
     private suspend fun shown(address: String, code: String?, good: (InstagramPost?) -> InstagramPost?): InstagramPost? {
         var post: InstagramPost? = null

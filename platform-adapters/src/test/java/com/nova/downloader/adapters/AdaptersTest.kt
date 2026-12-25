@@ -181,6 +181,16 @@ class AdaptersTest {
         assertEquals(4, opened.size)
     }
 
+    @Test fun `adresi verilmeyen video gizli sayfa acmadan bulunur`() = runBlocking {
+        pages["/p/H/embed/captioned/"] = embed("""{"is_video":true,"display_url":"https://c/k.jpg"}""")
+        val opened = mutableListOf<String>(); val ok = MediaAnalysis("u", MediaKind.VIDEO, "t", "Instagram")
+        assertSame(ok, insta(Section.VIDEO, fallback { ok }, shown(opened) { null }).analyze("https://www.instagram.com/p/H/"))
+        assertTrue(opened.isEmpty())
+        // yt-dlp veremezse gönderinin kendi sayfası yine denenir.
+        try { insta(Section.VIDEO, fallback { throw NovaException(ErrorKind.LOGIN_REQUIRED) }, shown(opened) { null }).analyze("https://www.instagram.com/p/H/"); fail() } catch (e: NovaException) { assertEquals(ErrorKind.BLOCKED, e.kind) }
+        assertEquals(listOf("/p/H/"), opened)
+    }
+
     @Test fun `instagram herkese acik video girissiz`() = runBlocking {
         pages["/p/Ab-1/embed/captioned/"] = embed("""{"is_video":true,"video_url":"https://c/v.mp4?a=1&b=2","display_url":"https://c/k.jpg","dimensions":{"width":1080,"height":1920},"owner":{"username":"biri"},"edge_media_to_caption":{"edges":[{"node":{"text":"Güzel gün\nikinci"}}]}}""")
         val a = insta(Section.VIDEO, fallback { fail("yt-dlp gerekmemeli"); null })

@@ -27,8 +27,17 @@ class InstagramAdapter(
     override fun browserUrl(url: String) = InstagramEmbed.code(url)?.let { "https://www.instagram.com/p/$it/embed/captioned/" } ?: url
 
     override suspend fun analyze(url: String): MediaAnalysis? {
-        reader.read(url)?.let { (code, post) -> return result(url, code, post) }
-        try { fallback?.analyze(url)?.let { return it } } catch (e: NovaException) {
+        val quick = reader.quick(url)
+        quick?.post?.let { return result(url, quick.code!!, it) }
+        val video = quick?.video == true
+        // Adresi gömme sayfasında bulunmayan videoda gizli sayfaları beklemek yerine doğrudan yt-dlp'ye sorulur.
+        if (video && fallback == null) throw NovaException(ErrorKind.BLOCKED)
+        var failure: NovaException? = null
+        suspend fun ask() = try { fallback?.analyze(url) } catch (e: NovaException) { failure = e; null }
+        if (video) ask()?.let { return it }
+        quick?.let { reader.slow(url, it) }?.let { (code, post) -> return result(url, code, post) }
+        if (!video) ask()?.let { return it }
+        failure?.let { e ->
             throw if (e.kind in setOf(ErrorKind.NETWORK, ErrorKind.TIMEOUT, ErrorKind.RATE_LIMITED, ErrorKind.DRM)) e else NovaException(ErrorKind.BLOCKED, e.detail, cause = e)
         }
         if (InstagramEmbed.code(url) == null && !InstagramEmbed.isShareLink(url)) return null

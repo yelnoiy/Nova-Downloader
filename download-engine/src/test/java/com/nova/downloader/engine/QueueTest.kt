@@ -43,7 +43,7 @@ class QueueTest {
     private val infos by lazy { InfoCache(tmp.newFolder("bilgi")) { clock } }
     private var clock = System.currentTimeMillis()
     private val fakeYt = object : YtDlp {
-        override suspend fun run(url: String, args: List<Pair<String, String?>>, onLine: ((String) -> Unit)?): String {
+        override suspend fun run(url: String, args: List<Pair<String, String?>>, js: Boolean, onLine: ((String) -> Unit)?): String {
             ytArgs = args; ytRuns++
             if (ytFail && args.any { it.first == "--load-info-json" }) throw NovaException(ErrorKind.EXPIRED)
             val dir = File(args.first { it.first == "-o" }.second!!).parentFile!!
