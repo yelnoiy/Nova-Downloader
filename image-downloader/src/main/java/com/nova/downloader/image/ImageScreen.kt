@@ -14,7 +14,6 @@ import androidx.compose.foundation.lazy.staggeredgrid.LazyVerticalStaggeredGrid
 import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
 import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridItemSpan
 import androidx.compose.foundation.lazy.staggeredgrid.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -93,10 +92,10 @@ fun Gallery.with(i: Int, item: ImageItem): Gallery {
 }
 
 @Composable
-fun ImageRoute(onQueued: () -> Unit, onView: (MediaAnalysis, Int) -> Unit, onLogin: (String) -> Unit, vm: ImageViewModel = hiltViewModel()) {
+fun ImageRoute(onQueued: () -> Unit, onView: (MediaAnalysis, Int) -> Unit, onLogin: (String) -> Unit, onBack: () -> Unit, vm: ImageViewModel = hiltViewModel()) {
     val state by vm.state.collectAsStateWithLifecycle()
     val gallery by vm.gallery.collectAsStateWithLifecycle()
-    ImageScreen(state, gallery, vm.platforms, vm::analyze, vm::clear, { m, p, z -> vm.download(m, p, z, onQueued) }, onView, onLogin)
+    ImageScreen(state, gallery, vm.platforms, vm::analyze, { vm.clear(); onBack() }, { m, p, z -> vm.download(m, p, z, onQueued) }, onView, onLogin)
 }
 
 @Composable
@@ -109,7 +108,7 @@ fun ImageScreen(
     val context = LocalContext.current
     val loading = state is AnalysisState.Loading
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        item { ScreenHeader("Görsel") }
+        item { ScreenHeader("Görsel ara", onBack = onClear) }
         item {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 UrlField(url, { url = it }, { Clipboard.link(context)?.let { url = it } }, { if (url.isNotBlank()) onAnalyze(url) }, hint = "Pixiv eseri, galeri veya sayfa bağlantısı")
@@ -122,7 +121,7 @@ fun ImageScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     LoginRow("Pixiv", "Kısıtlı eserler için") { onLogin("https://accounts.pixiv.net/login") }
                     LoginRow("DeviantArt", "Yetişkin işaretli eserler ve sanatçının indirmeye açtığı özgün dosyalar için") { onLogin("https://www.deviantart.com/users/login") }
-                    Text("Sitenin kullanıcı adı ve şifresiyle dahili tarayıcıda giriş yap; Google ile giriş burada çalışmaz. Şifreni NOVA görmez ve saklamaz.", style = MaterialTheme.typography.bodySmall, color = nova.muted)
+                    Text("Sitenin kullanıcı adı ve şifresiyle dahili tarayıcıda giriş yap; Google ile giriş burada çalışmaz. Şifreni Zembil görmez ve saklamaz.", style = MaterialTheme.typography.bodySmall, color = nova.muted)
                 }
             }
         }
@@ -157,7 +156,7 @@ private fun GalleryView(g: Gallery, onClear: () -> Unit, onDownload: (MediaAnaly
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(bottom = 6.dp)) {
                     ScreenHeader("Görselleri seç", onBack = onClear)
                     Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        Text(m.title, style = MaterialTheme.typography.titleMedium, color = nova.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        Text(m.title, style = MaterialTheme.typography.titleLarge, color = nova.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         val hidden = g.duplicates.size.takeIf { it > 0 }?.let { "$it yinelenen gizlendi" }
                         Text(listOfNotNull(m.platform, m.author, "${shown.size} görsel", hidden).joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = nova.muted)
                     }
@@ -174,7 +173,7 @@ private fun GalleryView(g: Gallery, onClear: () -> Unit, onDownload: (MediaAnaly
                 val scale by animateFloatAsState(if (on) .96f else 1f, label = "seçim")
                 val ratio = if (item.width != null && item.height != null) (item.width!!.toFloat() / item.height!!).coerceIn(.45f, 2.2f) else 1f
                 Box(Modifier.animateItem().scale(scale).fillMaxWidth().aspectRatio(ratio).clip(ControlShape).background(nova.raised)
-                    .border(if (on) 2.dp else 1.dp, if (on) nova.accentText else nova.line, ControlShape)
+                    .then(if (on) Modifier.border(4.dp, nova.accent, ControlShape) else Modifier)
                     .combinedClickable(onLongClickLabel = "Büyük önizleme", onLongClick = { onView(m, i) }, onClick = { picked = if (on) picked - i else picked + i })
                     .semantics { selected = on; contentDescription = "Görsel ${i + 1}" }) {
                     NetImage(item.thumbUrl, null, Modifier.matchParentSize(), item.headers)
@@ -183,7 +182,7 @@ private fun GalleryView(g: Gallery, onClear: () -> Unit, onDownload: (MediaAnaly
                         if (info.isNotEmpty()) Text(info.joinToString(" · "), Modifier.clip(ControlShape).background(Color.Black.copy(alpha = .68f)).padding(horizontal = 7.dp, vertical = 3.dp), style = MaterialTheme.typography.labelSmall, color = Color.White)
                     }
                     androidx.compose.animation.AnimatedVisibility(on, Modifier.align(Alignment.TopEnd).padding(7.dp), enter = fadeIn(), exit = fadeOut()) {
-                        Box(Modifier.size(24.dp).clip(CircleShape).background(nova.accent), Alignment.Center) { Icon(NovaIcons.Check, null, Modifier.size(15.dp), Color.White) }
+                        Box(Modifier.size(30.dp).clip(ControlShape).background(nova.accent), Alignment.Center) { Icon(NovaIcons.Check, null, Modifier.size(18.dp), nova.onAccent) }
                     }
                 }
             }

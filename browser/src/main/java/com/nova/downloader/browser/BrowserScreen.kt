@@ -8,7 +8,6 @@ import android.webkit.WebView
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -58,7 +57,7 @@ import java.net.URLEncoder
 import javax.inject.Inject
 import javax.inject.Singleton
 
-/** Oturum çerezleri WebView'in uygulamaya özel deposunda durur; NOVA şifre görmez. */
+/** Oturum çerezleri WebView'in uygulamaya özel deposunda durur; uygulama şifre görmez. */
 @Singleton
 class WebSessionStore @Inject constructor(settings: com.nova.downloader.core.SettingsRepository) : SessionStore {
     @Volatile private var enabled = true
@@ -143,9 +142,19 @@ fun BrowserScreen(startUrl: String?, onClose: () -> Unit, onAnalyzing: () -> Uni
     DisposableEffect(Unit) { onDispose { CookieManager.getInstance().flush(); windows.forEach { it.stopLoading(); it.destroy() }; windows.clear(); web = null } }
 
     Column(Modifier.fillMaxSize().background(nova.bg)) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (progress < 100) NovaProgress(progress / 100f, Modifier.height(8.dp))
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+        AndroidView(modifier = Modifier.fillMaxSize(), factory = { context ->
+            FrameLayout(context).also { host -> open(host).let { w -> startUrl?.takeIf { it.isNotBlank() }?.let { w.loadUrl(it) } } }
+        })
+        if (page.isEmpty()) Box(Modifier.fillMaxSize().background(nova.bg).padding(32.dp), Alignment.Center) {
+            Text(if (startUrl.isNullOrBlank()) "Aşağıya bir adres yaz. Videoyu sayfada başlatınca Zembil onu burada bulur." else "Sayfa açılıyor", style = MaterialTheme.typography.bodyMedium, color = nova.muted)
+        }
+        }
+        if (googleNotice) GoogleNotice { googleNotice = false }
+        Row(Modifier.fillMaxWidth().background(nova.surface).padding(start = 4.dp, end = 4.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             IconBtn(NovaIcons.Close, "Tarayıcıyı kapat", onClose)
-            Row(Modifier.weight(1f).height(46.dp).clip(ControlShape).background(nova.surface).border(1.dp, nova.line, ControlShape).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.weight(1f).height(46.dp).clip(ControlShape).background(nova.raised).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(if (page.startsWith("http://")) NovaIcons.Alert else NovaIcons.Globe, null, Modifier.size(17.dp), if (page.startsWith("http://")) nova.warn else nova.muted)
                 BasicTextField(address, { address = it }, Modifier.weight(1f).padding(start = 9.dp).semantics { contentDescription = "Adres" }, singleLine = true,
                     textStyle = MaterialTheme.typography.bodyMedium.copy(color = nova.text), cursorBrush = SolidColor(nova.accentText),
@@ -154,16 +163,6 @@ fun BrowserScreen(startUrl: String?, onClose: () -> Unit, onAnalyzing: () -> Uni
             }
             IconBtn(NovaIcons.Refresh, "Yenile", { web?.reload() })
         }
-        if (progress < 100) NovaProgress(progress / 100f, Modifier.height(3.dp))
-        Box(Modifier.weight(1f).fillMaxWidth()) {
-        AndroidView(modifier = Modifier.fillMaxSize(), factory = { context ->
-            FrameLayout(context).also { host -> open(host).let { w -> startUrl?.takeIf { it.isNotBlank() }?.let { w.loadUrl(it) } } }
-        })
-        if (page.isEmpty()) Box(Modifier.fillMaxSize().background(nova.bg).padding(32.dp), Alignment.Center) {
-            Text(if (startUrl.isNullOrBlank()) "Yukarıya bir adres yaz. Videoyu sayfada başlatınca NOVA onu burada bulur." else "Sayfa açılıyor", style = MaterialTheme.typography.bodyMedium, color = nova.muted)
-        }
-        }
-        if (googleNotice) GoogleNotice { googleNotice = false }
         Row(Modifier.fillMaxWidth().background(nova.surface).padding(horizontal = 6.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             IconBtn(NovaIcons.Back, "Önceki sayfa", { back() }, enabled = canBack || windows.size > 1)
             IconBtn(NovaIcons.Forward, "Sonraki sayfa", { web?.goForward() }, enabled = canForward)
@@ -187,7 +186,7 @@ fun BrowserScreen(startUrl: String?, onClose: () -> Unit, onAnalyzing: () -> Uni
 
 @Composable
 fun GoogleNotice(onClose: () -> Unit) {
-    Column(Modifier.fillMaxWidth().background(nova.raised).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(Modifier.fillMaxWidth().background(nova.surface).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("Google ile giriş burada çalışmaz", style = MaterialTheme.typography.titleSmall, color = nova.text)
         Text("Google, uygulama içi tarayıcılarda hesabıyla girişe izin vermiyor. Sitenin kendi kullanıcı adı veya e-posta ve şifresiyle gir.", style = MaterialTheme.typography.bodyMedium, color = nova.muted)
         Text("Hesabını Google ile açtıysan şifren yoktur: sitedeki \"Şifremi unuttum\" bağlantısına Gmail adresini yazıp bir şifre belirle.", style = MaterialTheme.typography.bodyMedium, color = nova.muted)

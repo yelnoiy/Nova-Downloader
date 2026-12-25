@@ -8,14 +8,24 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.addPathNodes
 import androidx.compose.ui.unit.dp
 
-/** NOVA'nın kendi ikon seti: 24 birimlik alan, 1.8 kalınlıkta yuvarlak uçlu çizgi. */
+/** Uygulamanın kendi ikon seti: 24 birimlik alan, hasır gibi düz kesik uçlu 2 birimlik çizgi. */
 object NovaIcons {
     private fun line(vararg d: String, fill: String? = null): Lazy<ImageVector> = lazy {
         ImageVector.Builder(defaultWidth = 24.dp, defaultHeight = 24.dp, viewportWidth = 24f, viewportHeight = 24f).apply {
-            d.forEach { addPath(addPathNodes(it), stroke = SolidColor(Color.Black), strokeLineWidth = 1.8f, strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round) }
+            d.forEach { addPath(addPathNodes(it), stroke = SolidColor(Color.Black), strokeLineWidth = 2f, strokeLineCap = StrokeCap.Square, strokeLineJoin = StrokeJoin.Miter) }
             fill?.let { addPath(addPathNodes(it), fill = SolidColor(Color.Black)) }
         }.build()
     }
+    /** Logo: ipin ucunda hasır sepet. */
+    val Mark by lazy {
+        ImageVector.Builder(defaultWidth = 24.dp, defaultHeight = 24.dp, viewportWidth = 24f, viewportHeight = 24f).apply {
+            addPath(addPathNodes("M12,0 V4.4 M4.4,11.4 L12,4.4 L19.6,11.4"), stroke = SolidColor(Color.Black), strokeLineWidth = 1.4f, strokeLineJoin = StrokeJoin.Round)
+            addPath(addPathNodes("M2.6,11.4 H21.4 V13.2 H2.6Z M3.9,13.9 L9.06,13.9 L9.25,16.2 L4.51,16.2Z M9.76,13.9 L14.24,13.9 L14.05,16.2 L9.95,16.2Z M14.94,13.9 L20.1,13.9 L19.49,16.2 L14.75,16.2Z M4.69,16.9 L6.97,16.9 L7.34,19.1 L5.27,19.1Z M7.67,16.9 L11.65,16.9 L11.65,19.1 L8.04,19.1Z M12.35,16.9 L16.33,16.9 L15.96,19.1 L12.35,19.1Z M17.03,16.9 L19.31,16.9 L18.73,19.1 L16.66,19.1Z M5.45,19.8 L9.55,19.8 L9.71,21.6 L5.93,21.6Z M10.25,19.8 L13.75,19.8 L13.59,21.6 L10.41,21.6Z M14.45,19.8 L18.55,19.8 L18.07,21.6 L14.29,21.6Z"), fill = SolidColor(Color.Black))
+        }.build()
+    }
+    val Basket by line("M3 10 H21 L18.5 20 H5.5 Z", "M7 10 L12 4 L17 10", "M9.5 13.5 V16.5", "M14.5 13.5 V16.5")
+    val Minus by line("M6 12 H18")
+    val Plus by line("M6 12 H18", "M12 6 V18")
     val Home by line("M4 11 L12 4 L20 11 V19 A1 1 0 0 1 19 20 H5 A1 1 0 0 1 4 19 Z", "M10 20 V14 H14 V20")
     val Video by line("M5 6 H14 A2 2 0 0 1 16 8 V16 A2 2 0 0 1 14 18 H5 A2 2 0 0 1 3 16 V8 A2 2 0 0 1 5 6 Z", "M16 10.5 L21 7.5 V16.5 L16 13.5")
     val Image by line("M5 4 H19 A2 2 0 0 1 21 6 V18 A2 2 0 0 1 19 20 H5 A2 2 0 0 1 3 18 V6 A2 2 0 0 1 5 4 Z", "M3 16 L8.5 11 L13 15 L16 12.5 L21 17", "M15 8.5 H15.01")

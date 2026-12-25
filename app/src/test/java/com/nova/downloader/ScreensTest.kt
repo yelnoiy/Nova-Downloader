@@ -1,5 +1,7 @@
 package com.nova.downloader
 
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -56,7 +58,7 @@ class ScreensTest {
         var got = ""
         show("ana-koyu") { Home { got = it } }
         rule.onNodeWithContentDescription("Bağlantı").performTextInput("https://a.com/v"); rule.mainClock.advanceTimeBy(300)
-        rule.onNodeWithText("Analiz et").performClick(); assertEquals("https://a.com/v", got)
+        rule.onNodeWithText("Bul").performClick(); assertEquals("https://a.com/v", got)
     }
     @Test fun `ana ekran acik tema`() = show("ana-acik", ThemeMode.LIGHT) { Home(AnalysisState.Failed("https://a", NovaException(ErrorKind.LOGIN_REQUIRED), "https://l")) }
     @Test @Config(qualifiers = "w320dp-h568dp-hdpi") fun `engellenen gonderi tarayicida acilir`() {
@@ -104,4 +106,13 @@ class ScreensTest {
         assertEquals(listOf("Çiçek_1.png", "ses kaydı.mp3", "Sintel [1080p].mp4"), library(done, "", LibraryFilter.ALL, LibrarySort.NAME).map { it.fileName })
         assertEquals(1, library(done, "", LibraryFilter.FAVORITES, LibrarySort.NEW).size)
     }
+    @Test fun `ana ekran ararken`() = show("ana-arama") { Home(AnalysisState.Loading("https://a.com/v")) }
+    @Test fun `video arama ekrani`() = show("video-giris", ThemeMode.LIGHT) { VideoScreen(AnalysisState.Idle, emptyList(), {}, {}, { _, _ -> }, { _, _ -> }, {}) }
+    @Test fun `ayarda sayi artirilir`() {
+        var s = NovaSettings(maxConcurrent = 3)
+        show("ayarlar-acik", ThemeMode.LIGHT) { SettingsScreen(NovaSettings(maxConcurrent = 3), { f -> s = f(s) }, storage, {}, {}, {}, {}, "2.0.0", true, UpdateState.Idle, {}, {}, {}, "", false, {}, null, {}) }
+        repeat(2) { rule.onNodeWithContentDescription("Aynı anda indirme: artır").performClick() }
+        assertEquals(5, s.maxConcurrent)
+    }
+    @Test fun `logo`() = show("logo") { androidx.compose.foundation.layout.Column { for (id in listOf(R.mipmap.ic_launcher, com.nova.downloader.engine.R.drawable.ic_nova_notice)) androidx.compose.ui.viewinterop.AndroidView({ c -> android.widget.ImageView(c).apply { setImageResource(id) } }, Modifier.size(200.dp)) } }
 }

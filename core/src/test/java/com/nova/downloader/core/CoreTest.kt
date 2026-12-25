@@ -6,7 +6,7 @@ import org.junit.Test
 class CoreTest {
     @Test fun `ad temizlenir ve uzunluk sinirlanir`() {
         assertEquals("a b c", Names.sanitize("a/b:c"))
-        assertEquals("nova", Names.sanitize("../"))
+        assertEquals("dosya", Names.sanitize("../"))
         assertTrue(Names.sanitize("ş".repeat(500)).toByteArray().size <= 180)
         assertEquals("Sanatçı/Eser 1", Names.sanitizeFolder("Sanatçı/../Eser: 1"))
     }

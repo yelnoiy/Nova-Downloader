@@ -1,5 +1,9 @@
 package com.nova.downloader
 
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.layout.Box
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
@@ -101,7 +105,7 @@ private fun launch(c: Context, i: Intent, missing: String) = try { c.startActivi
 private fun share(c: Context, d: DownloadEntity) = launch(c, Intent.createChooser(Intent(Intent.ACTION_SEND).setType(FileTypes.mimeOf(d.fileName)).putExtra(Intent.EXTRA_STREAM, Uri.parse(d.fileUri)).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), d.fileName), "Paylaşılamadı.")
 
 private fun openFolder(c: Context) {
-    val folder = Intent(Intent.ACTION_VIEW).setDataAndType(DocumentsContract.buildDocumentUri("com.android.externalstorage.documents", "primary:Download/NOVA"), DocumentsContract.Document.MIME_TYPE_DIR)
+    val folder = Intent(Intent.ACTION_VIEW).setDataAndType(DocumentsContract.buildDocumentUri("com.android.externalstorage.documents", "primary:Download/${com.nova.downloader.core.Brand.FOLDER}"), DocumentsContract.Document.MIME_TYPE_DIR)
     try { c.startActivity(folder) } catch (e: Exception) { launch(c, Intent(android.app.DownloadManager.ACTION_VIEW_DOWNLOADS), "Dosya yöneticisi bulunamadı.") }
 }
 
@@ -132,13 +136,13 @@ fun DownloadsScreen(
     val shown = remember(done, query, filter, sort) { library(done, query, filter, sort) }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item { ScreenHeader("İndirmeler") { IconBtn(NovaIcons.Folder, "İndirme klasörünü aç", onFolder) } }
-        item { Segments(listOf(if (active.isEmpty()) "Süren" else "Süren (${active.size})", "Kitaplık"), tab, { tab = it }) }
+        item { Segments(listOf(if (active.isEmpty()) "Yolda" else "Yolda (${active.size})", "Kitaplık"), tab, { tab = it }) }
         if (tab == 0) {
-            if (active.isEmpty()) item { EmptyState(NovaIcons.Download, "Süren indirme yok", "Bir bağlantıyı analiz edip indirdiğinde burada görünür.") }
+            if (active.isEmpty()) item { EmptyState(NovaIcons.Basket, "Zembil boş", "Ana sayfaya bir bağlantı yapıştır; indirdiklerin yoldayken burada görünür.") }
             else {
                 item {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(Format.speed(live.values.sumOf { it.speed }), Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, color = nova.text)
+                        Text(Format.speed(live.values.sumOf { it.speed }), Modifier.weight(1f), style = MaterialTheme.typography.headlineMedium, color = nova.text)
                         if (active.any { it.status == DownloadStatus.PAUSED }) GhostButton("Sürdür", onResumeAll, icon = NovaIcons.Play)
                         if (active.any { it.status in setOf(DownloadStatus.RUNNING, DownloadStatus.QUEUED) }) GhostButton("Duraklat", onPauseAll, icon = NovaIcons.Pause)
                     }
@@ -189,22 +193,22 @@ fun DownloadsScreen(
 
 @Composable
 private fun SearchField(value: String, onChange: (String) -> Unit) = androidx.compose.material3.OutlinedTextField(
-    value, onChange, Modifier.fillMaxWidth(), singleLine = true, shape = ControlShape, placeholder = { Text("Kitaplıkta ara", color = nova.muted) },
+    value, onChange, Modifier.fillMaxWidth(), singleLine = true, shape = ControlShape, colors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(unfocusedContainerColor = nova.surface, focusedContainerColor = nova.surface, unfocusedBorderColor = nova.surface), placeholder = { Text("Kitaplıkta ara", color = nova.muted) },
     leadingIcon = { androidx.compose.material3.Icon(NovaIcons.Search, null, Modifier.size(20.dp), nova.muted) }, trailingIcon = if (value.isEmpty()) null else ({ IconBtn(NovaIcons.Close, "Aramayı temizle", { onChange("") }, tint = nova.muted) })
 )
 
 @Composable
-private fun ActiveCard(d: DownloadEntity, live: LiveProgress?, onAct: (Action) -> Unit, modifier: Modifier) = Panel(modifier.fillMaxWidth(), padding = 12.dp) {
+private fun ActiveCard(d: DownloadEntity, live: LiveProgress?, onAct: (Action) -> Unit, modifier: Modifier) = Panel(modifier.fillMaxWidth(), padding = 14.dp) {
     val running = d.status == DownloadStatus.RUNNING || d.status == DownloadStatus.PROCESSING
     val p = live ?: LiveProgress(d.doneBytes, d.totalBytes)
     var info = ""
     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Thumb(d.thumbModel(), d.kind, Modifier.size(54.dp), d.imageHeaders())
+        Thumb(d.thumbModel(), d.kind, Modifier.size(58.dp), d.imageHeaders())
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(d.fileName.ifBlank { d.title }, style = MaterialTheme.typography.titleSmall, color = nova.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) { d.quality?.let { Tag(it, color = nova.accentText) }; if (d.platform.isNotEmpty()) Tag(d.platform) }
         }
-        p.fraction?.let { Text("%${(it * 100).toInt()}", style = MaterialTheme.typography.titleMedium, color = if (running) nova.accentText else nova.muted) }
+        p.fraction?.let { Text("%${(it * 100).toInt()}", style = MaterialTheme.typography.titleLarge, color = if (running) nova.accentText else nova.muted) }
     }
     Spacer(Modifier.height(10.dp))
     if (d.status == DownloadStatus.FAILED) Text(d.error ?: "İndirilemedi", style = MaterialTheme.typography.bodySmall, color = nova.error)
@@ -228,9 +232,9 @@ private fun ActiveCard(d: DownloadEntity, live: LiveProgress?, onAct: (Action) -
 }
 
 @Composable
-private fun DoneRow(d: DownloadEntity, onOpen: () -> Unit, onMore: () -> Unit, modifier: Modifier) = Panel(modifier.fillMaxWidth(), onOpen, 10.dp) {
+private fun DoneRow(d: DownloadEntity, onOpen: () -> Unit, onMore: () -> Unit, modifier: Modifier) = Box(modifier.fillMaxWidth().clip(ControlShape).clickable(role = Role.Button, onClick = onOpen)) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Thumb(d.thumbModel(), d.kind, Modifier.size(52.dp), d.imageHeaders())
+        Thumb(d.thumbModel(), d.kind, Modifier.size(60.dp), d.imageHeaders())
         Column(Modifier.weight(1f)) {
             Text(d.fileName, style = MaterialTheme.typography.titleSmall, color = nova.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Text(listOfNotNull(Format.bytes(d.totalBytes), d.quality, d.platform.ifEmpty { null }).joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = nova.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)

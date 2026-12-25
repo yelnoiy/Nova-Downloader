@@ -1,5 +1,11 @@
 package com.nova.downloader.settings
 
+import com.nova.downloader.core.Brand
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.widthIn
+import com.nova.downloader.ui.IconBtn
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -11,10 +17,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
@@ -44,7 +48,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import javax.inject.Inject
-import kotlin.math.roundToInt
 
 data class Storage(val total: Long, val free: Long)
 
@@ -115,9 +118,9 @@ fun SettingsScreen(
         item { UpdatePanel(version, updatesEnabled, update, onCheck, onDownload, onInstall, s.autoUpdate) { v -> set { it.copy(autoUpdate = v) } } }
         item {
             Group("İndirme") {
-                Slide("Aynı anda indirme", s.maxConcurrent, 1..10) { v -> set { it.copy(maxConcurrent = v) } }
-                Slide("Dosya başına bağlantı", s.connections, 1..16) { v -> set { it.copy(connections = v) } }
-                Slide("Hatada yeniden deneme", s.maxRetries, 0..20) { v -> set { it.copy(maxRetries = v) } }
+                Stepper("Aynı anda indirme", s.maxConcurrent, 1..10) { v -> set { it.copy(maxConcurrent = v) } }
+                Stepper("Dosya başına bağlantı", s.connections, 1..16) { v -> set { it.copy(connections = v) } }
+                Stepper("Hatada yeniden deneme", s.maxRetries, 0..20) { v -> set { it.copy(maxRetries = v) } }
                 Label("Hız sınırı", if (s.speedLimit == 0L) "Sınırsız" else Format.speed(s.speedLimit))
                 Choices(listOf(0L to "Sınırsız", 512L shl 10 to "512 KB/sn", 1L shl 20 to "1 MB/sn", 3L shl 20 to "3 MB/sn", 10L shl 20 to "10 MB/sn"), s.speedLimit) { v -> set { it.copy(speedLimit = v) } }
                 SwitchRow("Yalnızca Wi-Fi", "Mobil veride indirmeler bekler.", s.network == NetworkPolicy.WIFI_ONLY) { v -> set { it.copy(network = if (v) NetworkPolicy.WIFI_ONLY else NetworkPolicy.ANY) } }
@@ -127,7 +130,7 @@ fun SettingsScreen(
         }
         item {
             Group("Klasör ve dosya adı") {
-                Label("İndirme klasörü", if (s.folderUri.isEmpty()) "İndirilenler/NOVA" else s.folderLabel)
+                Label("İndirme klasörü", if (s.folderUri.isEmpty()) "İndirilenler/${Brand.FOLDER}" else s.folderLabel)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     GhostButton("Klasör seç", onFolder, icon = NovaIcons.Folder)
                     if (s.folderUri.isNotEmpty()) GhostButton("Varsayılana dön", { set { it.copy(folderUri = "", folderLabel = "") } })
@@ -161,7 +164,7 @@ fun SettingsScreen(
             }
         }
         item {
-            Text("NOVA $version, GPL-3.0 lisansıyla sunulur; yt-dlp, FFmpeg ve youtubedl-android kullanır. DRM korumalı içerikleri indirmez. Yalnızca indirme hakkın olan içerikler için kullan.",
+            Text("${Brand.NAME} $version, GPL-3.0 lisansıyla sunulur; yt-dlp, FFmpeg ve youtubedl-android kullanır. DRM korumalı içerikleri indirmez. Yalnızca indirme hakkın olan içerikler için kullan.",
                 Modifier.padding(bottom = 12.dp), style = MaterialTheme.typography.bodySmall, color = nova.muted)
         }
     }
@@ -183,13 +186,13 @@ fun UpdatePanel(version: String, enabled: Boolean, state: UpdateState, onCheck: 
     Panel {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             val (title, text) = when (state) {
-                is UpdateState.Available -> "NOVA ${state.info.versionName} hazır" to state.info.notes.ifBlank { "Yeni sürümü indirip kurabilirsin." }
-                is UpdateState.Downloading -> "NOVA ${state.info.versionName} indiriliyor" to "%${(state.fraction * 100).toInt()} · ${Format.bytes(state.info.size)}"
-                is UpdateState.Ready -> "NOVA ${state.info.versionName} kurulmaya hazır" to "Kurulumu Android onaylatır. İndirmelerin ve ayarların korunur."
+                is UpdateState.Available -> "${Brand.NAME} ${state.info.versionName} hazır" to state.info.notes.ifBlank { "Yeni sürümü indirip kurabilirsin." }
+                is UpdateState.Downloading -> "${Brand.NAME} ${state.info.versionName} indiriliyor" to "%${(state.fraction * 100).toInt()} · ${Format.bytes(state.info.size)}"
+                is UpdateState.Ready -> "${Brand.NAME} ${state.info.versionName} kurulmaya hazır" to "Kurulumu Android onaylatır. İndirmelerin ve ayarların korunur."
                 is UpdateState.Failed -> "Güncelleme yapılamadı" to state.message
-                UpdateState.Checking -> "NOVA $version" to "Yeni sürüm aranıyor"
-                UpdateState.Current -> "NOVA $version" to "En yeni sürümü kullanıyorsun."
-                UpdateState.Idle -> "NOVA $version" to if (enabled) "Yeni sürümler GitHub'dan alınır." else "Bu derlemede güncelleme adresi tanımlı değil."
+                UpdateState.Checking -> "${Brand.NAME} $version" to "Yeni sürüm aranıyor"
+                UpdateState.Current -> "${Brand.NAME} $version" to "En yeni sürümü kullanıyorsun."
+                UpdateState.Idle -> "${Brand.NAME} $version" to if (enabled) "Yeni sürümler GitHub'dan alınır." else "Bu derlemede güncelleme adresi tanımlı değil."
             }
             Text(title, style = MaterialTheme.typography.titleMedium, color = nova.text)
             Text(text, style = MaterialTheme.typography.bodyMedium, color = nova.muted)
@@ -217,12 +220,17 @@ private fun Label(title: String, value: String?) = Row(Modifier.fillMaxWidth(), 
 }
 
 @Composable
-private fun Slide(title: String, value: Int, range: IntRange, onChange: (Int) -> Unit) {
-    var v by remember(value) { mutableFloatStateOf(value.toFloat()) }
-    Column {
-        Label(title, v.roundToInt().toString())
-        Slider(v, { v = it }, Modifier.semantics { contentDescription = title }, valueRange = range.first.toFloat()..range.last.toFloat(), onValueChangeFinished = { onChange(v.roundToInt()) },
-            colors = androidx.compose.material3.SliderDefaults.colors(inactiveTrackColor = nova.raised))
+private fun Stepper(title: String, value: Int, range: IntRange, onChange: (Int) -> Unit) {
+    // Kayıt gecikirse art arda basışlar kaybolmasın diye sayı burada tutulur.
+    var v by remember { mutableIntStateOf(value) }
+    fun step(by: Int) { v = (v + by).coerceIn(range); onChange(v) }
+    Row(Modifier.fillMaxWidth().heightIn(min = 52.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall, color = nova.text)
+        Row(Modifier.clip(ControlShape).background(nova.raised), verticalAlignment = Alignment.CenterVertically) {
+            IconBtn(NovaIcons.Minus, "$title: azalt", { step(-1) }, enabled = v > range.first)
+            Text("$v", Modifier.widthIn(min = 28.dp), style = MaterialTheme.typography.titleMedium, color = nova.text, textAlign = TextAlign.Center)
+            IconBtn(NovaIcons.Plus, "$title: artır", { step(1) }, enabled = v < range.last)
+        }
     }
 }
 
@@ -237,7 +245,7 @@ private fun Template(title: String, value: String, onChange: (String) -> Unit) {
     var text by rememberSaveable { mutableStateOf(value) }
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Label(title, null)
-        BasicTextField(text, { text = it.take(120); onChange(text) }, Modifier.fillMaxWidth().clip(ControlShape).background(nova.bg).border(1.dp, nova.line, ControlShape).padding(horizontal = 12.dp, vertical = 14.dp).semantics { contentDescription = title },
+        BasicTextField(text, { text = it.take(120); onChange(text) }, Modifier.fillMaxWidth().clip(ControlShape).background(nova.raised).padding(horizontal = 12.dp, vertical = 14.dp).semantics { contentDescription = title },
             textStyle = MaterialTheme.typography.bodyMedium.copy(color = nova.text), cursorBrush = SolidColor(nova.accentText), singleLine = true)
         Text("Örnek: ${Names.apply(text, "Başlık", "Sanatçı", "YouTube", "1080p")}", style = MaterialTheme.typography.bodySmall, color = nova.muted)
     }

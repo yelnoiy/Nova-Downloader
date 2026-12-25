@@ -1,5 +1,10 @@
 package com.nova.downloader
 
+import com.nova.downloader.database.DownloadDao
+import kotlinx.coroutines.flow.map
+import androidx.compose.foundation.shape.CircleShape
+import com.nova.downloader.ui.Ink
+import com.nova.downloader.ui.ControlShape
 import android.Manifest
 import android.content.Intent
 import android.os.Build
@@ -58,7 +63,8 @@ import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 @HiltViewModel
-class MainViewModel @Inject constructor(repo: SettingsRepository, private val session: AnalysisSession, updates: UpdateCenter) : ViewModel() {
+class MainViewModel @Inject constructor(repo: SettingsRepository, private val session: AnalysisSession, updates: UpdateCenter, dao: DownloadDao) : ViewModel() {
+    val waiting = dao.observeActive().map { it.size }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
     val settings = repo.settings.stateIn(viewModelScope, SharingStarted.Eagerly, null)
     val route = session.route
     val openDownloads = MutableStateFlow(false)
@@ -96,7 +102,7 @@ class MainActivity : ComponentActivity() {
 }
 
 private data class Tab(val route: String, val title: String, val icon: ImageVector)
-private val tabs = listOf(Tab("ana", "Ana Sayfa", NovaIcons.Home), Tab("video", "Video", NovaIcons.Video), Tab("gorsel", "Görsel", NovaIcons.Image), Tab("indirmeler", "İndirmeler", NovaIcons.Download), Tab("ayarlar", "Ayarlar", NovaIcons.Settings))
+private val tabs = listOf(Tab("ana", "Ana Sayfa", NovaIcons.Home), Tab("tarayici", "Tarayıcı", NovaIcons.Globe), Tab("indirmeler", "İndirmeler", NovaIcons.Basket), Tab("ayarlar", "Ayarlar", NovaIcons.Settings))
 
 /** Oynatıcı ve görüntüleyiciye verilecek içerik; adres çubuğuna sığmayan veriler burada taşınır. */
 object Showing {
@@ -141,20 +147,25 @@ private fun NovaRoot(vm: MainViewModel) {
     val play = { r: PlayerRequest -> Showing.player = r; nav.navigate("oynatici") { launchSingleTop = true } }
     val view = { r: ViewerRequest -> Showing.viewer = r; nav.navigate("gorsel-ac") { launchSingleTop = true } }
     val full = current in fullScreens
+    val waiting by vm.waiting.collectAsStateWithLifecycle()
+    // Video ve görsel araması ana sayfanın altındadır.
+    val section = if (current == "video" || current == "gorsel") "ana" else current
+    val open = { t: Tab -> if (t.route == "tarayici") browse(null) else nav.tab(t.route) }
+    val badge = { t: Tab -> if (t.route == "indirmeler") waiting else 0 }
 
     BoxWithConstraints(Modifier.fillMaxSize().background(nova.bg)) {
         val wide = maxWidth >= 600.dp
         val insets = if (current == "oynatici" || current == "gorsel-ac") Modifier else Modifier.safeDrawingPadding()
         Row(Modifier.fillMaxSize().then(insets)) {
             if (wide && !full) Column(Modifier.fillMaxHeight().width(96.dp).padding(vertical = 12.dp), Arrangement.spacedBy(6.dp), Alignment.CenterHorizontally) {
-                NovaMark(Modifier.padding(bottom = 14.dp)); tabs.forEach { TabItem(it, it.route == current, Modifier.fillMaxWidth()) { nav.tab(it.route) } }
+                NovaMark(Modifier.padding(bottom = 14.dp)); tabs.forEach { TabItem(it, it.route == section, badge(it), Modifier.fillMaxWidth()) { open(it) } }
             }
             Column(Modifier.weight(1f)) {
                 NavHost(nav, "ana", Modifier.weight(1f).then(if (full) Modifier.fillMaxWidth() else Modifier.widthIn(max = 1100.dp).align(Alignment.CenterHorizontally)),
                     enterTransition = { fadeIn(tween(200)) + slideInVertically(tween(220)) { it / 40 } }, exitTransition = { fadeOut(tween(120)) }, popEnterTransition = { fadeIn(tween(200)) }, popExitTransition = { fadeOut(tween(120)) }) {
                     composable("ana") { HomeRoute({ nav.tab(it) }, browse, queued, play, view) }
-                    composable("video") { VideoRoute(queued, { m, s -> play(PlayerRequest(s.previewUrl!!, m.title, s.headers)) }, browse) }
-                    composable("gorsel") { ImageRoute(queued, { m, i -> view(ViewerRequest(m.images.map { ViewItem(it.url, it.thumbUrl, it.headers) }, i)) }, browse) }
+                    composable("video") { VideoRoute(queued, { m, s -> play(PlayerRequest(s.previewUrl!!, m.title, s.headers)) }, browse, { nav.popBackStack() }) }
+                    composable("gorsel") { ImageRoute(queued, { m, i -> view(ViewerRequest(m.images.map { ViewItem(it.url, it.thumbUrl, it.headers) }, i)) }, browse, { nav.popBackStack() }) }
                     composable("indirmeler") { DownloadsRoute(play, view) }
                     composable("ayarlar") { SettingsRoute() }
                     composable("tarayici") { BrowserScreen(Showing.browserUrl, { nav.popBackStack() }, { nav.tab("ana") }) }
@@ -162,7 +173,7 @@ private fun NovaRoot(vm: MainViewModel) {
                     composable("gorsel-ac") { Showing.viewer?.let { ViewerScreen(it) { nav.popBackStack() } } }
                 }
                 AnimatedVisibility(!wide && !full) {
-                    Row(Modifier.fillMaxWidth().background(nova.surface).padding(horizontal = 4.dp, vertical = 5.dp)) { tabs.forEach { TabItem(it, it.route == current, Modifier.weight(1f)) { nav.tab(it.route) } } }
+                    Row(Modifier.fillMaxWidth().background(nova.surface).padding(horizontal = 4.dp, vertical = 6.dp)) { tabs.forEach { TabItem(it, it.route == section, badge(it), Modifier.weight(1f)) { open(it) } } }
                 }
             }
         }
@@ -170,11 +181,13 @@ private fun NovaRoot(vm: MainViewModel) {
 }
 
 @Composable
-private fun TabItem(tab: Tab, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
-    val color by animateColorAsState(if (selected) nova.accentText else nova.muted, label = "sekme")
-    val bg by animateColorAsState(if (selected) nova.accentSoft else nova.accentSoft.copy(alpha = 0f), label = "sekme zemini")
-    Column(modifier.heightIn(min = 54.dp).selectable(selected, role = Role.Tab, onClick = onClick).padding(vertical = 3.dp), Arrangement.spacedBy(2.dp, Alignment.CenterVertically), Alignment.CenterHorizontally) {
-        Box(Modifier.clip(ControlShape).background(bg).padding(horizontal = 15.dp, vertical = 4.dp)) { Icon(tab.icon, null, Modifier.size(22.dp), color) }
-        Text(tab.title, style = MaterialTheme.typography.labelSmall, color = color, maxLines = 1)
+private fun TabItem(tab: Tab, selected: Boolean, badge: Int, modifier: Modifier, onClick: () -> Unit) {
+    val bg by animateColorAsState(if (selected) nova.accent else nova.accent.copy(alpha = 0f), label = "sekme zemini")
+    Column(modifier.heightIn(min = 56.dp).selectable(selected, role = Role.Tab, onClick = onClick), Arrangement.spacedBy(3.dp, Alignment.CenterVertically), Alignment.CenterHorizontally) {
+        Box {
+            Box(Modifier.clip(ControlShape).background(bg).padding(horizontal = 18.dp, vertical = 5.dp)) { Icon(tab.icon, null, Modifier.size(22.dp), if (selected) nova.onAccent else nova.muted) }
+            if (badge > 0) Text(if (badge > 99) "99+" else "$badge", Modifier.align(Alignment.TopEnd).clip(CircleShape).background(nova.video).padding(horizontal = 5.dp), style = MaterialTheme.typography.labelSmall, color = Ink)
+        }
+        Text(tab.title, style = MaterialTheme.typography.labelMedium, color = if (selected) nova.text else nova.muted, maxLines = 1)
     }
 }

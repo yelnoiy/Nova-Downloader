@@ -1,9 +1,10 @@
 package com.nova.downloader.video
 
+import androidx.compose.animation.animateColorAsState
+import com.nova.downloader.ui.color
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -11,7 +12,6 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -52,9 +52,9 @@ class VideoViewModel @Inject constructor(private val session: AnalysisSession, p
 }
 
 @Composable
-fun VideoRoute(onQueued: () -> Unit, onPreview: (MediaAnalysis, VideoSource) -> Unit, onLogin: (String) -> Unit, vm: VideoViewModel = hiltViewModel()) {
+fun VideoRoute(onQueued: () -> Unit, onPreview: (MediaAnalysis, VideoSource) -> Unit, onLogin: (String) -> Unit, onBack: () -> Unit, vm: VideoViewModel = hiltViewModel()) {
     val state by vm.state.collectAsStateWithLifecycle()
-    VideoScreen(state, vm.platforms, vm::analyze, vm::clear, { m, c -> vm.download(m, c, onQueued) }, onPreview, onLogin)
+    VideoScreen(state, vm.platforms, vm::analyze, { vm.clear(); onBack() }, { m, c -> vm.download(m, c, onQueued) }, onPreview, onLogin)
 }
 
 @Composable
@@ -68,7 +68,7 @@ fun VideoScreen(
         val context = LocalContext.current
         val loading = state is AnalysisState.Loading
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            item { ScreenHeader("Video") }
+            item { ScreenHeader("Video ara", onBack = onClear) }
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     UrlField(url, { url = it }, { Clipboard.link(context)?.let { url = it } }, { if (url.isNotBlank()) onAnalyze(url) }, hint = "Video veya film sayfası bağlantısı")
@@ -103,7 +103,7 @@ private fun VideoResult(media: MediaAnalysis, onClear: () -> Unit, onDownload: (
         LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             item { ScreenHeader("Kalite seç", onBack = onClear) }
             item { MediaCard(media, source) { onPreview(media, source) } }
-            if (source.live) item { Notice("Bu bir canlı yayın. NOVA yalnızca bitmiş yayınların kaydını indirir.", color = nova.warn) }
+            if (source.live) item { Notice("Bu bir canlı yayın. Zembil yalnızca bitmiş yayınların kaydını indirir.", color = nova.warn) }
             if (media.videos.size > 1) item {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     SectionTitle("${media.videos.size} kaynak bulundu")
@@ -115,7 +115,7 @@ private fun VideoResult(media: MediaAnalysis, onClear: () -> Unit, onDownload: (
             if (!audioOnlySource && source.hasAudioOnly) item { Segments(listOf("Video", "Yalnızca ses"), if (audioMode) 1 else 0, { audioMode = it == 1 }) }
             if (!audioMode) {
                 item {
-                    Column(Modifier.animateContentSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(Modifier.animateContentSize(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         SectionTitle("Çözünürlük")
                         source.qualities.forEachIndexed { i, q -> QualityRow(q, i == quality) { quality = i } }
                     }
@@ -162,15 +162,15 @@ private fun VideoResult(media: MediaAnalysis, onClear: () -> Unit, onDownload: (
 
 @Composable
 private fun MediaCard(media: MediaAnalysis, source: VideoSource, onPreview: () -> Unit) {
-    Column(Modifier.clip(CardShape).background(nova.surface).border(1.dp, nova.line, CardShape)) {
-        Box(Modifier.fillMaxWidth().heightIn(max = 260.dp).aspectRatio(16 / 9f, matchHeightConstraintsFirst = false).then(if (source.previewUrl != null) Modifier.clickable(onClickLabel = "Önizle", onClick = onPreview) else Modifier)) {
-            if (media.thumbnail != null) NetImage(media.thumbnail, null, Modifier.matchParentSize(), source.headers) else Box(Modifier.matchParentSize().background(nova.raised))
+    Column {
+        Box(Modifier.clip(CardShape).fillMaxWidth().heightIn(max = 260.dp).aspectRatio(16 / 9f, matchHeightConstraintsFirst = false).then(if (source.previewUrl != null) Modifier.clickable(onClickLabel = "Önizle", onClick = onPreview) else Modifier)) {
+            if (media.thumbnail != null) NetImage(media.thumbnail, null, Modifier.matchParentSize(), source.headers) else Box(Modifier.matchParentSize().background(media.kind.color()))
             Box(Modifier.matchParentSize().background(Brush.verticalGradient(0.6f to Color.Transparent, 1f to Color.Black.copy(alpha = .55f))))
-            if (source.previewUrl != null) Box(Modifier.align(Alignment.Center).size(56.dp).clip(CircleShape).background(Color.Black.copy(alpha = .6f)), Alignment.Center) { Icon(NovaIcons.PlayFill, "Önizle", Modifier.size(28.dp), Color.White) }
+            if (source.previewUrl != null) Box(Modifier.align(Alignment.Center).size(64.dp).clip(ControlShape).background(nova.accent), Alignment.Center) { Icon(NovaIcons.PlayFill, "Önizle", Modifier.size(30.dp), nova.onAccent) }
             media.durationSec?.let { Text(Format.duration(it), Modifier.align(Alignment.BottomEnd).padding(10.dp), style = MaterialTheme.typography.labelMedium, color = Color.White) }
         }
-        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(media.title, style = MaterialTheme.typography.titleMedium, color = nova.text, maxLines = 3, overflow = TextOverflow.Ellipsis)
+        Column(Modifier.padding(top = 14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(media.title, style = MaterialTheme.typography.titleLarge, color = nova.text, maxLines = 3, overflow = TextOverflow.Ellipsis)
             Text(listOfNotNull(media.platform, media.author).joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = nova.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
@@ -178,16 +178,14 @@ private fun MediaCard(media: MediaAnalysis, source: VideoSource, onPreview: () -
 
 @Composable
 private fun QualityRow(q: Quality, selected: Boolean, onClick: () -> Unit) {
-    val line = if (selected) nova.accentText.copy(alpha = .7f) else nova.line
-    Row(Modifier.fillMaxWidth().heightIn(min = 54.dp).clip(ControlShape).background(if (selected) nova.accentSoft else nova.surface).border(1.dp, line, ControlShape)
-        .selectable(selected, role = Role.RadioButton, onClick = onClick).padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(q.label, Modifier.widthIn(min = 62.dp), style = MaterialTheme.typography.titleMedium, color = if (selected) nova.accentText else nova.text)
-        Row(Modifier.weight(1f), Arrangement.spacedBy(5.dp)) {
-            if (q.height >= 2160) Tag("4K", color = nova.accentText) else if (q.height >= 1440) Tag("2K", color = nova.accentText)
-            q.fps?.takeIf { it > 0 }?.let { Tag("$it fps") }
-            q.codec?.let { Tag(it) }
-        }
-        Text(q.sizeBytes?.let { (if (q.sizeIsEstimate) "≈" else "") + Format.bytes(it) } ?: "boyut bilinmiyor", style = MaterialTheme.typography.bodyMedium, color = nova.muted)
+    val bg by animateColorAsState(if (selected) nova.accent else nova.accent.copy(alpha = 0f), label = "seçim")
+    val main = if (selected) nova.onAccent else nova.text
+    val side = if (selected) nova.onAccent else nova.muted
+    Row(Modifier.fillMaxWidth().heightIn(min = 60.dp).clip(ControlShape).background(bg).selectable(selected, role = Role.RadioButton, onClick = onClick).padding(horizontal = 14.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text(q.label, Modifier.widthIn(min = 76.dp), style = MaterialTheme.typography.titleLarge, color = main)
+        val sharp = if (q.height >= 2160) "4K" else if (q.height >= 1440) "2K" else null
+        Text(listOfNotNull(sharp, q.fps?.takeIf { it > 0 }?.let { "$it fps" }, q.codec).joinToString("  "), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = side, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(q.sizeBytes?.let { (if (q.sizeIsEstimate) "≈" else "") + Format.bytes(it) } ?: "boyut belirsiz", style = MaterialTheme.typography.titleSmall, color = side)
     }
 }
-

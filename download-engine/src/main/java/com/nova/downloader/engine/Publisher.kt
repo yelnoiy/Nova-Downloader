@@ -26,7 +26,7 @@ import javax.inject.Singleton
 
 data class Published(val uri: String, val name: String, val size: Long, val sha256: String)
 
-/** Biten dosyayı İndirilenler/NOVA altına ya da kullanıcının seçtiği klasöre taşır. */
+/** Biten dosyayı İndirilenler/Zembil altına ya da kullanıcının seçtiği klasöre taşır. */
 interface Publisher {
     suspend fun publish(file: File, name: String, kind: MediaKind, folder: String, treeUri: String): Published
     suspend fun delete(uri: String): Boolean
@@ -59,7 +59,7 @@ class AndroidPublisher @Inject constructor(@ApplicationContext private val conte
         val values = ContentValues().apply {
             put(MediaStore.MediaColumns.DISPLAY_NAME, name)
             put(MediaStore.MediaColumns.MIME_TYPE, FileTypes.mimeOf(name))
-            put(MediaStore.MediaColumns.RELATIVE_PATH, "${Environment.DIRECTORY_DOWNLOADS}/NOVA/$path")
+            put(MediaStore.MediaColumns.RELATIVE_PATH, "${Environment.DIRECTORY_DOWNLOADS}/${com.nova.downloader.core.Brand.FOLDER}/$path")
             put(MediaStore.MediaColumns.IS_PENDING, 1)
         }
         val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values) ?: throw NovaException(ErrorKind.STORAGE)

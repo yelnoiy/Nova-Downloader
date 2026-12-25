@@ -99,7 +99,7 @@ abstract class AppModule {
         @Provides fun updateConfig() = UpdateConfig(BuildConfig.UPDATE_URL, BuildConfig.VERSION_CODE, BuildConfig.VERSION_NAME)
 
         @Provides @Singleton fun client(@ApplicationContext c: Context, sessions: SessionStore): OkHttpClient {
-            val agent by lazy { runCatching { WebSettings.getDefaultUserAgent(c) }.getOrDefault("Mozilla/5.0 (Linux; Android) NOVA/${BuildConfig.VERSION_NAME}") }
+            val agent by lazy { runCatching { WebSettings.getDefaultUserAgent(c) }.getOrDefault("Mozilla/5.0 (Linux; Android) Zembil/${BuildConfig.VERSION_NAME}") }
             return OkHttpClient.Builder().connectTimeout(15, TimeUnit.SECONDS).readTimeout(30, TimeUnit.SECONDS)
                 // Ağ katmanında çalıştığı için yönlendirmelerde her sunucu yalnızca kendi çerezini alır.
                 .addNetworkInterceptor(Interceptor { chain ->

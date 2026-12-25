@@ -1,7 +1,6 @@
 package com.nova.downloader.ui
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.MaterialTheme
@@ -39,7 +38,7 @@ fun PlatformList(title: String, platforms: List<PlatformAdapter>) {
         SectionTitle(title)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             platforms.distinctBy { it.displayName }.forEach { p ->
-                Row(Modifier.clip(ControlShape).background(nova.surface).border(1.dp, nova.line, ControlShape).padding(horizontal = 11.dp, vertical = 8.dp), Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
+                Row(Modifier.clip(ControlShape).background(nova.surface).padding(horizontal = 11.dp, vertical = 8.dp), Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
                     Text(p.displayName, style = MaterialTheme.typography.bodyMedium, color = nova.text)
                     if (!p.verified && platforms.any { it.verified }) Tag("deneysel", color = nova.warn)
                 }

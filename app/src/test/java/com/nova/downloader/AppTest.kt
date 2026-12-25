@@ -22,9 +22,9 @@ class AppTest {
 
     @Test fun `uygulama acilir ve sekmeler gezilir`() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
-            rule.waitUntil(20_000) { rule.onAllNodesWithText("Ne indirmek istiyorsun?").fetchSemanticsNodes().isNotEmpty() }
-            for ((tab, text) in listOf("Video" to "Videoyu bul", "Görsel" to "Görselleri bul", "İndirmeler" to "Kitaplık")) {
-                rule.onNode(hasText(tab) and SemanticsMatcher.expectValue(androidx.compose.ui.semantics.SemanticsProperties.Role, androidx.compose.ui.semantics.Role.Tab)).performClick()
+            rule.waitUntil(20_000) { rule.onAllNodesWithText("Zembile ne koyalım?").fetchSemanticsNodes().isNotEmpty() }
+            for ((tab, text) in listOf("Video ara" to "Videoyu bul", "Ana Sayfa" to "Zembile ne koyalım?", "Görsel ara" to "Görselleri bul", "İndirmeler" to "Kitaplık", "Ayarlar" to "Klasör seç")) {
+                if (tab.endsWith(" ara")) rule.onNodeWithText(tab).performClick() else tab(tab)
                 rule.waitUntil(10_000) { rule.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() }
                 scenario.onActivity { it.shot("uygulama-$tab") }
             }
@@ -36,19 +36,20 @@ class AppTest {
     private fun web(v: android.view.View): android.webkit.WebView? = v as? android.webkit.WebView ?: (v as? android.view.ViewGroup)?.let { g -> (0 until g.childCount).firstNotNullOfOrNull { web(g.getChildAt(it)) } }
 
     @Test fun `diger sekmeden ana sayfaya donulur`() {
-        ActivityScenario.launch(MainActivity::class.java).use { waitText("Ne indirmek istiyorsun?"); tab("Video"); waitText("Videoyu bul"); tab("Ana Sayfa"); waitText("Ne indirmek istiyorsun?") }
+        ActivityScenario.launch(MainActivity::class.java).use { waitText("Zembile ne koyalım?"); rule.onNodeWithText("Video ara").performClick(); waitText("Videoyu bul"); tab("Ana Sayfa"); waitText("Zembile ne koyalım?") }
     }
 
     @Test fun `tarayicidan analiz edince tarayici kapanir`() {
         val server = MockWebServer().apply { repeat(8) { enqueue(MockResponse().setResponseCode(404)) }; start() }
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
-            waitText("Ne indirmek istiyorsun?"); rule.onNodeWithText("Tarayıcı").performClick(); waitText("Medyayı bul"); rule.waitForIdle()
+            waitText("Zembile ne koyalım?"); rule.onNodeWithText("Tarayıcı").performClick(); waitText("Medyayı bul"); rule.waitForIdle()
+            scenario.onActivity { it.shot("tarayici") }
             scenario.onActivity {
                 val w = web(it.window.decorView)!!
                 println("BOYUT ${w.width}x${w.height} ${w.layoutParams.width}x${w.layoutParams.height}")
                 org.robolectric.Shadows.shadowOf(w).downloadListener.onDownloadStart(server.url("/x.zip").toString(), "", "", "", 1)
             }
-            waitText("Ne indirmek istiyorsun?"); rule.waitForIdle()
+            waitText("Zembile ne koyalım?"); rule.waitForIdle()
             rule.onAllNodesWithText("Medyayı bul").assertCountEquals(0)
         }
         server.shutdown()

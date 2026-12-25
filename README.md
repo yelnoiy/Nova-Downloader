@@ -1,6 +1,8 @@
-# NOVA
+# Zembil
 
 Android için video, görsel ve dosya indirme yöneticisi. Kotlin, Jetpack Compose ve Material 3 ile yazıldı. Android 10 ve üstünde çalışır.
+
+Adı, eskiden pencereden iple sarkıtılan hasır sepetten gelir. 2.0 öncesinde adı NOVA idi; o sürümler Ayarlar üzerinden Zembil'e güncellenir. Güncelleme bozulmasın diye paket adı (`com.nova.downloader`) ve depo adresi değişmedi.
 
 ## Özellikler
 
@@ -26,7 +28,7 @@ Bilinen sınırlar: büyük dosyalar kaydedilirken kısa süre iki kat yer gerek
 
 ## Kapsam dışı
 
-NOVA DRM korumalı içerikleri indirmez ve erişim kontrollerini aşmaz. Yalnızca indirme hakkınız olan içerikler için kullanın.
+Zembil DRM korumalı içerikleri indirmez ve erişim kontrollerini aşmaz. Yalnızca indirme hakkınız olan içerikler için kullanın.
 
 ## Derleme
 

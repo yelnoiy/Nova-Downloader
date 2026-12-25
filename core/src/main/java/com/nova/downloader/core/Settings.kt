@@ -18,7 +18,7 @@ data class NovaSettings(
     val theme: ThemeMode = ThemeMode.DARK,
     val videoTemplate: String = "{baslik} [{kalite}]",
     val imageTemplate: String = "{baslik}",
-    /** Kullanıcının seçtiği klasör; boşsa İndirilenler/NOVA. */
+    /** Kullanıcının seçtiği klasör; boşsa İndirilenler/Zembil. */
     val folderUri: String = "",
     val folderLabel: String = "",
     val useSessions: Boolean = true,

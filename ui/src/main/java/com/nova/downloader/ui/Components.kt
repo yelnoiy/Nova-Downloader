@@ -8,10 +8,8 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -32,12 +30,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
-import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -56,14 +56,27 @@ import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.nova.downloader.core.MediaKind
 
-val CardShape = RoundedCornerShape(14.dp)
-val ControlShape = RoundedCornerShape(10.dp)
+/** Her yüzey sepet biçimlidir: üstü düz ağızlı, altı yuvarlak. */
+val CardShape = RoundedCornerShape(5.dp, 5.dp, 22.dp, 22.dp)
+val ControlShape = RoundedCornerShape(4.dp, 4.dp, 14.dp, 14.dp)
 
 @Composable
-fun Panel(modifier: Modifier = Modifier, onClick: (() -> Unit)? = null, padding: Dp = 14.dp, content: @Composable ColumnScope.() -> Unit) {
-    Column(modifier.clip(CardShape).background(nova.surface).border(1.dp, nova.line, CardShape)
-        .then(if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier).padding(padding), content = content)
+fun Panel(modifier: Modifier = Modifier, onClick: (() -> Unit)? = null, padding: Dp = 16.dp, content: @Composable ColumnScope.() -> Unit) {
+    Column(modifier.clip(CardShape).background(nova.surface).then(if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier).padding(padding), content = content)
 }
+
+/** Hasır örgü: bir dik şerit, ardından üst üste iki yatay şerit. */
+fun DrawScope.weave(color: Color) {
+    val h = size.height; val gap = h * .16f; val tall = h * .5f; val wide = h * 1.05f; val thin = (h - gap) / 2
+    var x = 0f
+    while (x < size.width) {
+        drawRect(color, Offset(x, 0f), Size(tall, h)); x += tall + gap
+        drawRect(color, Offset(x, 0f), Size(wide, thin)); drawRect(color, Offset(x, thin + gap), Size(wide, thin)); x += wide + gap
+    }
+}
+
+@Composable
+fun WeaveBand(modifier: Modifier = Modifier, color: Color = nova.line) = Canvas(modifier.fillMaxWidth().height(10.dp).clipToBounds()) { weave(color) }
 
 @Composable
 fun ScreenHeader(title: String, modifier: Modifier = Modifier, onBack: (() -> Unit)? = null, actions: @Composable RowScope.() -> Unit = {}) {
@@ -82,21 +95,21 @@ fun SectionTitle(text: String, modifier: Modifier = Modifier, trailing: @Composa
     }
 }
 
-/** Basınca hafifçe küçülen ana düğme. */
+/** Basınca hafifçe inen ana düğme. [ink]: hasır rengi zemin üstünde kullanılan koyu hâli. */
 @Composable
-fun PrimaryButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, icon: ImageVector? = null, enabled: Boolean = true, loading: Boolean = false) {
+fun PrimaryButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, icon: ImageVector? = null, enabled: Boolean = true, loading: Boolean = false, ink: Boolean = false) {
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
-    val scale by animateFloatAsState(if (pressed) 0.97f else 1f, label = "basış")
-    val active = enabled && !loading
+    val down by animateFloatAsState(if (pressed) 3f else 0f, label = "basış")
+    val active = enabled || loading
+    val bg = if (ink) (if (active) Ink else Ink.copy(alpha = .16f)) else if (active) nova.accent else nova.raised
+    val tint = if (ink) (if (active) Straw else Ink.copy(alpha = .7f)) else if (active) nova.onAccent else nova.muted
     Row(
-        modifier.scale(scale).heightIn(min = 50.dp).clip(ControlShape)
-            .then(if (active || loading) Modifier.background(nova.brand) else Modifier.background(nova.raised))
-            .clickable(source, null, active, role = Role.Button, onClick = onClick).padding(horizontal = 18.dp, vertical = 12.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically
+        modifier.graphicsLayer { translationY = down * density }.heightIn(min = 54.dp).clip(ControlShape).background(bg)
+            .clickable(source, null, enabled && !loading, role = Role.Button, onClick = onClick).padding(horizontal = 18.dp, vertical = 14.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically
     ) {
-        val tint = if (active || loading) Color.White else nova.muted
-        if (loading) CircularProgressIndicator(Modifier.size(18.dp), Color.White, 2.dp) else icon?.let { Icon(it, null, Modifier.size(20.dp), tint) }
+        if (loading) CircularProgressIndicator(Modifier.size(18.dp), tint, 2.dp) else icon?.let { Icon(it, null, Modifier.size(20.dp), tint) }
         Text(text, style = MaterialTheme.typography.labelLarge, color = tint, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
@@ -105,7 +118,7 @@ fun PrimaryButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifi
 fun GhostButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, icon: ImageVector? = null, enabled: Boolean = true, danger: Boolean = false) {
     val color = if (!enabled) nova.muted else if (danger) nova.error else nova.text
     Row(
-        modifier.heightIn(min = 48.dp).clip(ControlShape).background(nova.raised).border(1.dp, nova.line, ControlShape)
+        modifier.heightIn(min = 48.dp).clip(ControlShape).background(nova.raised)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick).padding(horizontal = 14.dp, vertical = 10.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically
     ) {
@@ -119,14 +132,14 @@ fun IconBtn(icon: ImageVector, label: String, onClick: () -> Unit, modifier: Mod
     Box(modifier.size(48.dp).clip(CircleShape).clickable(enabled = enabled, role = Role.Button, onClick = onClick).semantics { contentDescription = label }, Alignment.Center) {
         Icon(icon, null, Modifier.size(22.dp), if (enabled) tint else nova.muted.copy(alpha = .5f))
         if (badge > 0) Box(Modifier.align(Alignment.TopEnd).padding(5.dp).heightIn(min = 16.dp).widthIn(min = 16.dp).clip(CircleShape).background(nova.accent).padding(horizontal = 4.dp), Alignment.Center) {
-            Text(if (badge > 99) "99+" else "$badge", style = MaterialTheme.typography.labelSmall, color = Color.White)
+            Text(if (badge > 99) "99+" else "$badge", style = MaterialTheme.typography.labelSmall, color = nova.onAccent)
         }
     }
 }
 
 @Composable
 fun UrlField(value: String, onChange: (String) -> Unit, onPaste: () -> Unit, onGo: () -> Unit, modifier: Modifier = Modifier, hint: String = "Bağlantıyı buraya yapıştır") {
-    Row(modifier.fillMaxWidth().heightIn(min = 56.dp).clip(ControlShape).background(nova.bg).border(1.dp, nova.line, ControlShape).padding(start = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(modifier.fillMaxWidth().heightIn(min = 56.dp).clip(ControlShape).background(nova.surface).padding(start = 14.dp), verticalAlignment = Alignment.CenterVertically) {
         Icon(NovaIcons.Link, null, Modifier.size(20.dp), nova.muted)
         BasicTextField(
             value, onChange, Modifier.weight(1f).padding(horizontal = 10.dp, vertical = 14.dp).semantics { contentDescription = "Bağlantı" },
@@ -140,32 +153,31 @@ fun UrlField(value: String, onChange: (String) -> Unit, onPaste: () -> Unit, onG
 
 @Composable
 fun Pill(text: String, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier, icon: ImageVector? = null) {
-    val bg by animateColorAsState(if (selected) nova.accentSoft else nova.surface, label = "seçim")
-    val fg = if (selected) nova.accentText else nova.muted
-    Row(modifier.heightIn(min = 40.dp).clip(ControlShape).background(bg).border(1.dp, if (selected) nova.accentText.copy(alpha = .6f) else nova.line, ControlShape)
+    val bg by animateColorAsState(if (selected) nova.accent else nova.raised, label = "seçim")
+    val fg = if (selected) nova.onAccent else nova.muted
+    Row(modifier.heightIn(min = 40.dp).clip(ControlShape).background(bg)
         .selectable(selected, role = Role.RadioButton, onClick = onClick).padding(horizontal = 13.dp, vertical = 9.dp),
         horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
         icon?.let { Icon(it, null, Modifier.size(16.dp), fg) }
-        Text(text, style = MaterialTheme.typography.titleSmall, color = if (selected) nova.accentText else nova.text, maxLines = 1)
+        Text(text, style = MaterialTheme.typography.titleSmall, color = if (selected) nova.onAccent else nova.text, maxLines = 1)
     }
 }
 
-/** Yan yana iki-üç seçenek için kayan vurgu. */
+/** Büyük yazılı sekmeler; seçilenin altına hasır örgü kayar. */
 @Composable
 fun Segments(options: List<String>, selected: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier) {
     val at by animateFloatAsState(selected.toFloat(), tween(220), label = "sekme")
-    val accent = nova.accentSoft
-    Row(modifier.fillMaxWidth().clip(ControlShape).background(nova.surface).border(1.dp, nova.line, ControlShape)) {
-        Box(Modifier.fillMaxWidth()) {
-            Canvas(Modifier.matchParentSize()) {
-                val w = size.width / options.size; val p = 4.dp.toPx()
-                drawRoundRect(accent, Offset(w * at + p, p), Size(w - 2 * p, size.height - 2 * p), CornerRadius(8.dp.toPx()))
+    val accent = nova.accentText; val line = nova.line
+    Column(modifier.fillMaxWidth()) {
+        Row { options.forEachIndexed { i, o ->
+            Box(Modifier.weight(1f).heightIn(min = 48.dp).selectable(i == selected, role = Role.Tab) { onSelect(i) }, Alignment.Center) {
+                Text(o, style = MaterialTheme.typography.titleMedium, color = if (i == selected) nova.text else nova.muted, maxLines = 1)
             }
-            Row { options.forEachIndexed { i, o ->
-                Box(Modifier.weight(1f).heightIn(min = 46.dp).selectable(i == selected, role = Role.Tab) { onSelect(i) }, Alignment.Center) {
-                    Text(o, style = MaterialTheme.typography.titleSmall, color = if (i == selected) nova.accentText else nova.muted, maxLines = 1)
-                }
-            } }
+        } }
+        Canvas(Modifier.fillMaxWidth().height(8.dp).clipToBounds()) {
+            drawRect(line, Offset(0f, size.height - 1.dp.toPx()), Size(size.width, 1.dp.toPx()))
+            val w = size.width / options.size
+            clipRect(w * at, 0f, w * (at + 1), size.height) { weave(accent) }
         }
     }
 }
@@ -175,40 +187,37 @@ fun Tag(text: String, modifier: Modifier = Modifier, color: Color = nova.muted) 
     Text(text, modifier.clip(RoundedCornerShape(5.dp)).background(color.copy(alpha = .14f)).padding(horizontal = 6.dp, vertical = 2.dp), style = MaterialTheme.typography.labelSmall, color = color, maxLines = 1)
 }
 
-/** İlerleme bilinmiyorsa kayan parça gösterir. */
+/** Örüldükçe dolan hasır şerit. İlerleme bilinmiyorsa örgünün bir parçası kayar. */
 @Composable
 fun NovaProgress(fraction: Float?, modifier: Modifier = Modifier, color: Color? = null) {
-    val track = nova.raised
-    val brush = color?.let { SolidColor(it) } ?: nova.brand
+    val track = nova.line
+    val fill = color ?: nova.accentText
     if (fraction != null) {
-        val f by animateFloatAsState(fraction, tween(400, easing = LinearEasing), label = "ilerleme")
-        Canvas(modifier.fillMaxWidth().height(6.dp).semantics { progressBarRangeInfo = ProgressBarRangeInfo(fraction, 0f..1f) }) {
-            val r = CornerRadius(size.height / 2)
-            drawRoundRect(track, cornerRadius = r)
-            if (f > 0) drawRoundRect(brush, size = Size((size.width * f).coerceAtLeast(size.height), size.height), cornerRadius = r)
+        val f by animateFloatAsState(fraction.coerceIn(0f, 1f), tween(400, easing = LinearEasing), label = "ilerleme")
+        Canvas(modifier.fillMaxWidth().height(12.dp).clipToBounds().semantics { progressBarRangeInfo = ProgressBarRangeInfo(fraction, 0f..1f) }) {
+            weave(track); clipRect(right = size.width * f) { weave(fill) }
         }
     } else {
-        val x by rememberInfiniteTransition(label = "belirsiz").animateFloat(-0.3f, 1f, infiniteRepeatable(tween(1100, easing = LinearEasing), RepeatMode.Restart), label = "belirsiz")
-        Canvas(modifier.fillMaxWidth().height(6.dp).clip(CircleShape).semantics { progressBarRangeInfo = ProgressBarRangeInfo.Indeterminate }) {
-            drawRect(track)
-            drawRoundRect(brush, Offset(size.width * x, 0f), Size(size.width * .3f, size.height), CornerRadius(size.height / 2))
+        val x by rememberInfiniteTransition(label = "belirsiz").animateFloat(-0.3f, 1f, infiniteRepeatable(tween(1300, easing = LinearEasing), RepeatMode.Restart), label = "belirsiz")
+        Canvas(modifier.fillMaxWidth().height(12.dp).clipToBounds().semantics { progressBarRangeInfo = ProgressBarRangeInfo.Indeterminate }) {
+            weave(track); clipRect(size.width * x, 0f, size.width * (x + .3f), size.height) { weave(fill) }
         }
     }
 }
 
 @Composable
 fun EmptyState(icon: ImageVector, title: String, text: String, modifier: Modifier = Modifier, action: @Composable () -> Unit = {}) {
-    Column(modifier.fillMaxWidth().padding(vertical = 28.dp, horizontal = 20.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Icon(icon, null, Modifier.size(34.dp), nova.accentText)
-        Text(title, style = MaterialTheme.typography.titleMedium, color = nova.text)
-        Text(text, style = MaterialTheme.typography.bodyMedium, color = nova.muted, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+    Column(modifier.fillMaxWidth().padding(vertical = 32.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Icon(icon, null, Modifier.size(44.dp), nova.accentText)
+        Text(title, style = MaterialTheme.typography.titleLarge, color = nova.text)
+        Text(text, style = MaterialTheme.typography.bodyMedium, color = nova.muted)
         action()
     }
 }
 
 @Composable
 fun Notice(text: String, modifier: Modifier = Modifier, color: Color = nova.error, icon: ImageVector = NovaIcons.Alert, action: @Composable (() -> Unit)? = null) {
-    Column(modifier.fillMaxWidth().clip(CardShape).background(color.copy(alpha = .1f)).border(BorderStroke(1.dp, color.copy(alpha = .35f)), CardShape).padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(modifier.fillMaxWidth().clip(CardShape).background(color.copy(alpha = .16f)).padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Icon(icon, null, Modifier.size(20.dp), color)
             Text(text, style = MaterialTheme.typography.bodyMedium, color = nova.text)
@@ -238,25 +247,23 @@ fun NetImage(url: Any?, contentDescription: String?, modifier: Modifier = Modifi
     AsyncImage(request, contentDescription, modifier, contentScale = scale)
 }
 
+/** Türün renginde kutu; küçük görsel varsa üstünü kaplar. */
 @Composable
 fun Thumb(url: Any?, kind: MediaKind, modifier: Modifier = Modifier, headers: Map<String, String> = emptyMap()) {
-    Box(modifier.clip(ControlShape).background(nova.raised), Alignment.Center) {
-        Icon(kind.icon(), null, Modifier.size(22.dp), nova.muted)
+    Box(modifier.clip(ControlShape).background(kind.color()), Alignment.Center) {
+        Icon(kind.icon(), null, Modifier.size(24.dp), Ink)
         if (url != null) NetImage(url, null, Modifier.matchParentSize(), headers)
     }
 }
 
-/** NOVA işareti: yıldız patlamasının içine inen ok. */
 @Composable
-fun NovaMark(modifier: Modifier = Modifier) {
-    val brush = nova.brand
-    Canvas(modifier.size(34.dp)) {
-        val u = size.width / 24
-        drawRoundRect(brush, cornerRadius = CornerRadius(7 * u))
-        val star = androidx.compose.ui.graphics.Path().apply {
-            moveTo(12 * u, 3.5f * u); quadraticTo(12.8f * u, 10.4f * u, 19.5f * u, 11.2f * u); quadraticTo(14 * u, 12.6f * u, 12 * u, 20.5f * u)
-            quadraticTo(10 * u, 12.6f * u, 4.5f * u, 11.2f * u); quadraticTo(11.2f * u, 10.4f * u, 12 * u, 3.5f * u); close()
-        }
-        drawPath(star, Color.White)
-    }
+fun MediaKind.color(): Color = when (this) {
+    MediaKind.VIDEO, MediaKind.MOVIE -> nova.video
+    MediaKind.IMAGE, MediaKind.GALLERY -> nova.image
+    MediaKind.AUDIO -> nova.audio
+    MediaKind.FILE -> nova.accent
 }
+
+/** Logo: ipin ucunda hasır sepet. */
+@Composable
+fun NovaMark(modifier: Modifier = Modifier, tint: Color = nova.accentText) = Icon(NovaIcons.Mark, null, modifier.size(34.dp), tint)

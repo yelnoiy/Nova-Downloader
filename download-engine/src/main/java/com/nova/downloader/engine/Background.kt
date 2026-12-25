@@ -129,7 +129,7 @@ class Notices @Inject constructor(@ApplicationContext private val context: Conte
     override fun done(item: DownloadEntity) { if (showDone) result(item, "İndirildi", item.fileName) }
     override fun failed(item: DownloadEntity, message: String) = result(item, "İndirilemedi: ${item.title}", message)
 
-    fun update(version: String) = post(2, NotificationCompat.Builder(context, RESULT).setSmallIcon(R.drawable.ic_nova_notice).setContentTitle("NOVA $version hazır")
+    fun update(version: String) = post(2, NotificationCompat.Builder(context, RESULT).setSmallIcon(R.drawable.ic_nova_notice).setContentTitle("${com.nova.downloader.core.Brand.NAME} $version hazır")
         .setContentText("Güncellemek için uygulamayı aç.").setAutoCancel(true).setContentIntent(open(false)).build())
 
     private fun result(item: DownloadEntity, title: String, text: String) = post(

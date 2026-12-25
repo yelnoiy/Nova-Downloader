@@ -56,7 +56,7 @@ object Names {
     val placeholders = listOf("{baslik}", "{sanatci}", "{platform}", "{kalite}", "{tarih}", "{sira}")
 
     /** Dosya sistemi için güvenli ad; UTF-8 karşılığı 180 baytı aşmaz. */
-    fun sanitize(raw: String, fallback: String = "nova"): String {
+    fun sanitize(raw: String, fallback: String = "dosya"): String {
         val cleaned = raw.replace(illegal, " ").replace(Regex("\\s+"), " ").trim().trim('.').trim()
         val out = StringBuilder()
         var bytes = 0
