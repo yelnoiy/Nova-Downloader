@@ -187,8 +187,8 @@ fun UpdatePanel(version: String, enabled: Boolean, state: UpdateState, onCheck: 
     Panel {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             val (title, text) = when (state) {
-                is UpdateState.Available -> "${Brand.NAME} ${state.info.versionName} hazır" to state.info.notes.ifBlank { "Yeni sürümü indirip kurabilirsin." }
-                is UpdateState.Downloading -> "${Brand.NAME} ${state.info.versionName} indiriliyor" to "%${(state.fraction * 100).toInt()} · ${Format.bytes(state.info.size)}"
+                is UpdateState.Available -> "${Brand.NAME} ${state.info.versionName} hazır" to (state.note ?: state.info.notes.ifBlank { "Yeni sürümü indirip kurabilirsin." })
+                is UpdateState.Downloading -> "${Brand.NAME} ${state.info.versionName} indiriliyor" to (if (state.fraction >= 1f) "Hazırlanıyor" else "%${(state.fraction * 100).toInt()} · ${Format.bytes(state.info.downloadSize)}")
                 is UpdateState.Ready -> "${Brand.NAME} ${state.info.versionName} kurulmaya hazır" to "Kurulumu Android onaylatır. İndirmelerin ve ayarların korunur."
                 is UpdateState.Failed -> "Güncelleme yapılamadı" to state.message
                 UpdateState.Checking -> "${Brand.NAME} $version" to "Yeni sürüm aranıyor"
@@ -199,7 +199,7 @@ fun UpdatePanel(version: String, enabled: Boolean, state: UpdateState, onCheck: 
             Text(text, style = MaterialTheme.typography.bodyMedium, color = nova.muted)
             if (state is UpdateState.Downloading) NovaProgress(state.fraction)
             if (enabled) when (state) {
-                is UpdateState.Available -> PrimaryButton("Güncellemeyi indir · ${Format.bytes(state.info.size)}", onDownload, Modifier.fillMaxWidth(), NovaIcons.Download)
+                is UpdateState.Available -> PrimaryButton("Güncellemeyi indir · ${Format.bytes(state.info.downloadSize)}", onDownload, Modifier.fillMaxWidth(), NovaIcons.Download)
                 is UpdateState.Ready -> PrimaryButton("Kur", { onInstall(state.file) }, Modifier.fillMaxWidth(), NovaIcons.Up)
                 is UpdateState.Downloading -> Unit
                 else -> GhostButton("Güncellemeleri denetle", onCheck, icon = NovaIcons.Refresh, enabled = state != UpdateState.Checking)

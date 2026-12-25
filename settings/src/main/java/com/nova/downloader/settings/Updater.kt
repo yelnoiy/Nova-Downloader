@@ -4,12 +4,14 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import androidx.core.content.FileProvider
+import com.nova.downloader.core.ApkPatch
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -26,10 +28,17 @@ import java.security.MessageDigest
 import javax.inject.Inject
 import javax.inject.Singleton
 
-data class UpdateInfo(val versionCode: Int, val versionName: String, val notes: String, val file: String, val size: Long, val sha256: String)
+data class UpdateInfo(val versionCode: Int, val versionName: String, val notes: String, val file: String, val size: Long, val sha256: String, /** Kurulu sürüme uyan küçük güncelleme; yoksa tam dosya iner. */ val patch: PatchInfo? = null) {
+    val downloadSize get() = patch?.size ?: size
+}
+
+data class PatchInfo(val file: String, val size: Long, val sha256: String)
+
+/** Küçük güncelleme bu telefonda işe yaramadı; tam dosya yine indirilebilir. */
+class PatchException(cause: Throwable) : IOException("Küçük güncelleme uygulanamadı.", cause)
 
 /** Derleme zamanında belirlenen adres ve sürüm. */
-data class UpdateConfig(val baseUrl: String, val versionCode: Int, val versionName: String, val abis: List<String> = Build.SUPPORTED_ABIS.toList())
+data class UpdateConfig(val baseUrl: String, val versionCode: Int, val versionName: String, val abis: List<String> = Build.SUPPORTED_ABIS.toList(), /** Kurulu APK; verilmezse uygulamanın kendisi. */ val installed: File? = null)
 
 /**
  * GitHub'daki son sürümün surum.json dosyasına bakar, telefonun işlemcisine uygun APK'yı indirir ve doğrular.
@@ -48,12 +57,22 @@ class Updater @Inject constructor(@ApplicationContext private val context: Conte
             val files = o.getJSONObject("files")
             val abi = config.abis.firstOrNull { files.has(it) } ?: throw IOException("Bu telefonun işlemcisi için güncelleme yok.")
             val f = files.getJSONObject(abi)
-            UpdateInfo(o.getInt("versionCode"), o.getString("versionName"), o.optString("notes"), f.getString("file"), f.getLong("size"), f.getString("sha256").lowercase())
+            UpdateInfo(o.getInt("versionCode"), o.getString("versionName"), o.optString("notes"), f.getString("file"), f.getLong("size"), f.getString("sha256").lowercase(), patch(f))
         } catch (e: JSONException) { throw IOException("Güncelleme bilgisi okunamadı.", e) }
         if (!FILE_NAME.matches(info.file) || info.size !in 1..MAX_SIZE) throw IOException("Güncelleme bilgisi geçersiz.")
         if (info.versionCode > config.versionCode) info else { dir.deleteRecursively(); null }
     }
 
+    private val installed get() = config.installed ?: File(context.applicationInfo.sourceDir)
+
+    /** Yama yalnızca üretildiği dosyayla çalışır; kurulu APK'nın boyu tutmuyorsa hiç indirilmez. */
+    private fun patch(file: JSONObject): PatchInfo? {
+        val p = file.optJSONObject("patches")?.optJSONObject("${config.versionCode}") ?: return null
+        val patch = PatchInfo(p.getString("file"), p.getLong("size"), p.getString("sha256").lowercase())
+        return patch.takeIf { PATCH_NAME.matches(it.file) && it.size in 1 until file.getLong("size") && p.getLong("from") == installed.length() }
+    }
+
+    /** Küçük güncelleme varsa onu indirip kurulu APK ile birleştirir. Birleşmezse [PatchException] atar; tam dosya habersizce indirilmez. */
     suspend fun download(info: UpdateInfo, onProgress: (Float) -> Unit): File = withContext(Dispatchers.IO) {
         val target = File(dir, info.file)
         if (target.length() == info.size && sha256(target) == info.sha256) return@withContext target
@@ -61,23 +80,34 @@ class Updater @Inject constructor(@ApplicationContext private val context: Conte
         if (dir.usableSpace < info.size * 2) throw IOException("Telefonda yeterli boş alan yok.")
         val part = File(dir, "indiriliyor")
         try {
-            open(info.file).use { r ->
-                part.outputStream().use { out ->
-                    val input = r.body!!.byteStream(); val buffer = ByteArray(64 * 1024); var total = 0L
-                    while (true) {
-                        val n = input.read(buffer)
-                        if (n < 0) break
-                        ensureActive()
-                        total += n
-                        if (total > info.size) break
-                        out.write(buffer, 0, n); onProgress(total.toFloat() / info.size)
-                    }
-                }
+            if (info.patch == null) fetch(info.file, info.size, part, onProgress)
+            else {
+                val delta = File(dir, "yama")
+                fetch(info.patch.file, info.patch.size, delta, onProgress)
+                try {
+                    if (delta.length() != info.patch.size || sha256(delta) != info.patch.sha256) throw IOException("Yama eksik veya bozuk.")
+                    ApkPatch.apply(installed, delta, part) { ensureActive() }
+                    if (part.length() != info.size || sha256(part) != info.sha256) throw IOException("Birleştirilen dosya aslıyla aynı değil.")
+                } catch (e: IOException) { throw PatchException(e) } finally { delta.delete() }
             }
             if (part.length() != info.size || sha256(part) != info.sha256) throw IOException("İndirilen güncelleme eksik veya bozuk.")
             if (!part.renameTo(target)) throw IOException("Güncelleme dosyası kaydedilemedi.")
             target
         } finally { part.delete() }
+    }
+
+    private suspend fun fetch(name: String, size: Long, target: File, onProgress: (Float) -> Unit) = open(name).use { r ->
+        target.outputStream().use { out ->
+            val input = r.body!!.byteStream(); val buffer = ByteArray(64 * 1024); var total = 0L
+            while (true) {
+                val n = input.read(buffer)
+                if (n < 0) break
+                currentCoroutineContext().ensureActive()
+                total += n
+                if (total > size) break
+                out.write(buffer, 0, n); onProgress(total.toFloat() / size)
+            }
+        }
     }
 
     fun installIntent(file: File): Intent = Intent(Intent.ACTION_VIEW)
@@ -98,6 +128,7 @@ class Updater @Inject constructor(@ApplicationContext private val context: Conte
 
     private companion object {
         val FILE_NAME = Regex("[A-Za-z0-9][A-Za-z0-9._-]*\\.apk")
+        val PATCH_NAME = Regex("[A-Za-z0-9][A-Za-z0-9._-]*\\.yama")
         const val MAX_SIZE = 400L * 1024 * 1024
     }
 }
@@ -106,7 +137,7 @@ sealed interface UpdateState {
     data object Idle : UpdateState
     data object Checking : UpdateState
     data object Current : UpdateState
-    data class Available(val info: UpdateInfo) : UpdateState
+    data class Available(val info: UpdateInfo, val note: String? = null) : UpdateState
     data class Downloading(val info: UpdateInfo, val fraction: Float) : UpdateState
     data class Ready(val info: UpdateInfo, val file: File) : UpdateState
     data class Failed(val message: String) : UpdateState
@@ -137,7 +168,9 @@ class UpdateCenter @Inject constructor(private val updater: Updater) {
         job = scope.launch {
             _state.value = UpdateState.Downloading(info, 0f)
             _state.value = try { UpdateState.Ready(info, updater.download(info) { f -> _state.value = UpdateState.Downloading(info, f) }) }
-            catch (e: CancellationException) { throw e } catch (e: Exception) { UpdateState.Failed(message(e)) }
+            catch (e: CancellationException) { throw e }
+            catch (e: PatchException) { UpdateState.Available(info.copy(patch = null), "Küçük güncelleme bu telefonda uygulanamadı. Tam dosyayı indirebilirsin.") }
+            catch (e: Exception) { UpdateState.Failed(message(e)) }
         }
     }
 

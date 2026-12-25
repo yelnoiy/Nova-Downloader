@@ -15,6 +15,7 @@ import java.io.File
 
 /**
  * Yayın betiğinin ürettiği gerçek dosyalarla güncelleyiciyi dener.
+ * NOVA_ESKI: <sürüm kodu>_<işlemci>.apk dosyalarının klasörü; verilirse küçük güncelleme de bu eski sürümlerden denenir.
  * NOVA_DIST: dist/<sürüm> klasörü (yerel sunucudan). NOVA_CANLI: yayımlanmış adres. İkisi de yoksa atlanır.
  */
 @RunWith(RobolectricTestRunner::class)
@@ -27,6 +28,14 @@ class LiveUpdateTest {
             assertTrue(abi in info.file)
             assertEquals(info.size, Updater(context, UpdateConfig(url, 0, "0", listOf(abi))).download(info) {}.length())
             assertNull(Updater(context, UpdateConfig(url, info.versionCode, "0", listOf(abi))).check())
+        }
+        for (old in System.getenv("NOVA_ESKI")?.let(::File)?.listFiles().orEmpty().filter { it.extension == "apk" }) {
+            val (code, abi) = old.nameWithoutExtension.split('_', limit = 2)
+            val updater = Updater(context, UpdateConfig(url, code.toInt(), "0", listOf(abi), old))
+            val info = updater.check()!!
+            assertNotNull("$old için yama yok", info.patch)
+            val file = updater.download(info) {}
+            assertEquals(info.size, file.length()); println("YAMA $code $abi ${info.downloadSize} / ${info.size}")
         }
     }
     @Test fun `hazirlanan dosyalar`() {
