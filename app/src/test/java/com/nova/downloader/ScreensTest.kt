@@ -6,6 +6,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -73,6 +75,17 @@ class ScreensTest {
         show("video-koyu") { VideoScreen(AnalysisState.Ready(video), emptyList(), {}, {}, { _, x -> c = x }, { _, _ -> }, {}) }
         rule.onNodeWithText("1080p").performClick(); rule.mainClock.advanceTimeBy(300)
         rule.onNode(hasText("1080p indir", substring = true)).performClick(); assertEquals(1080, c!!.quality!!.height); assertNull(c!!.audio)
+    }
+    @Test fun `kaliteler okunurken de indirilir`() {
+        var c: com.nova.downloader.engine.VideoChoice? = null
+        val early = video.copy(pending = true, videos = listOf(video.videos[0].copy(qualities = com.nova.downloader.analyzer.Manifests.upTo(false), subtitles = emptyList(), previewUrl = null, hasWebm = false)))
+        var state by androidx.compose.runtime.mutableStateOf<AnalysisState>(AnalysisState.Ready(early))
+        show("video-okunuyor") { VideoScreen(state, emptyList(), {}, {}, { _, x -> c = x }, { _, _ -> }, {}) }
+        rule.onNodeWithText("En çok 720p").performClick(); rule.mainClock.advanceTimeBy(300)
+        rule.onNodeWithText("İndir · En çok 720p").performClick(); assertTrue("height<=720" in c!!.quality!!.selector!!)
+        assertNull(com.nova.downloader.engine.Requests.video(early, c!!, NovaSettings()).quality)
+        state = AnalysisState.Ready(video); rule.mainClock.advanceTimeBy(600)
+        rule.onNode(hasText("720p indir", substring = true)).performClick(); assertEquals(720, c!!.quality!!.height); assertFalse(c!!.quality!!.upTo)
     }
     @Test @Config(qualifiers = "w320dp-h568dp-hdpi") fun `video sonucu kucuk`() = show("video-kucuk", ThemeMode.LIGHT) { VideoScreen(AnalysisState.Ready(video), emptyList(), {}, {}, { _, _ -> }, { _, _ -> }, {}) }
     @Test fun `gorsel galerisi`() {

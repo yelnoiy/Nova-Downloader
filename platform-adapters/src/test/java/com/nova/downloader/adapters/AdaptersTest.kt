@@ -186,6 +186,9 @@ class AdaptersTest {
         val opened = mutableListOf<String>(); val ok = MediaAnalysis("u", MediaKind.VIDEO, "t", "Instagram")
         assertSame(ok, insta(Section.VIDEO, fallback { ok }, shown(opened) { null }).analyze("https://www.instagram.com/p/H/"))
         assertTrue(opened.isEmpty())
+        val a = insta(Section.VIDEO, fallback { ok }); seen.clear()
+        val e = a.preview("https://www.instagram.com/p/H/")!!; a.analyze("https://www.instagram.com/p/H/")
+        assertEquals("https://c/k.jpg", e.thumbnail); assertTrue(e.videos[0].qualities.all { it.upTo }); assertEquals(1, seen.size)
         // yt-dlp veremezse gönderinin kendi sayfası yine denenir.
         try { insta(Section.VIDEO, fallback { throw NovaException(ErrorKind.LOGIN_REQUIRED) }, shown(opened) { null }).analyze("https://www.instagram.com/p/H/"); fail() } catch (e: NovaException) { assertEquals(ErrorKind.BLOCKED, e.kind) }
         assertEquals(listOf("/p/H/"), opened)

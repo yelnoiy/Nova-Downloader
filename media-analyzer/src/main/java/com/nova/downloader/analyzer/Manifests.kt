@@ -99,6 +99,12 @@ object Manifests {
 
     fun selector(h: Int) = "bv*[height=$h][ext=mp4]+ba[ext=m4a]/bv*[height=$h]+ba/b[height=$h]/bv*[height=$h]"
 
+    /** Kaliteler okunmadan sunulan genel seçenekler. Dik videoda kısa kenar genişliktir. */
+    fun upTo(portrait: Boolean): List<Quality> = listOf(Quality(0, selector = "bv*+ba/b", upTo = true)) + listOf(1080, 720, 480, 360).map { h ->
+        val limit = if (portrait) "[width<=$h]" else "[height<=$h]"
+        Quality(h, selector = "bv*$limit[ext=mp4]+ba[ext=m4a]/bv*$limit+ba/b$limit/bv*+ba/b", upTo = true)
+    }
+
     /** Aynı çözünürlükten en iyi tanımlı olanı bırakır, büyükten küçüğe sıralar. */
     fun best(all: List<Quality>): List<Quality> =
         all.groupBy { it.height }.map { (_, q) -> q.maxWith(compareBy({ it.fps ?: 0 }, { it.bitrate ?: it.sizeBytes ?: 0 })) }.sortedByDescending { it.height }

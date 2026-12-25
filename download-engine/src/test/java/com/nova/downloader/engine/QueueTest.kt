@@ -194,6 +194,12 @@ class QueueTest {
     @Test fun `analizdeki bilgi yeniden kullanilir ve bozuksa site bastan okunur`() = runBlocking {
         infos.save("https://a.com/v", null, "{}")
         assertNull(infos.find("https://a.com/v", 2))
+        runBlocking {
+            val gate = kotlinx.coroutines.CompletableDeferred<Unit>(); var over = false
+            val read = launch { infos.reading("https://a.com/w") { gate.await() } }; kotlinx.coroutines.yield()
+            val wait = launch { infos.await("https://a.com/w"); over = true }; kotlinx.coroutines.yield(); assertFalse(over)
+            gate.complete(Unit); read.join(); wait.join(); infos.await("https://a.com/w")
+        }
         val task = YtDlpTask(fakeYt, CookieFile(context, sessions), infos)
         suspend fun go() = task.download("https://a.com/v", emptyMap(), YtOptions(), tmp.newFolder(), 1, 1, 0) { _, _, _ -> }
         go(); assertEquals(1, ytRuns); assertTrue(ytArgs.any { it.first == "--load-info-json" })

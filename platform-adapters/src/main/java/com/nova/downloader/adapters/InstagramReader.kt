@@ -7,6 +7,8 @@ import com.nova.downloader.analyzer.PageSniffer
 import com.nova.downloader.core.Brand
 import com.nova.downloader.core.ErrorKind
 import com.nova.downloader.core.NovaException
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /**
  * Gönderiyi sırayla şuralardan okur: gömme sayfası (doğrudan istek), gömme sayfası (telefonun tarayıcısında), gönderinin kendi sayfası.
@@ -18,15 +20,23 @@ class InstagramReader(private val fetcher: PageFetcher, private val sniffer: Pag
     @Volatile private var missed: Pair<String, Long>? = null
 
     /** Doğrudan isteğin sonucu. [video]: gönderi video ama adresi sayfada yok. [read]: sayfa okunabildi, tarayıcıda açmak yeni bir şey vermez. */
-    data class Quick(val code: String?, val post: InstagramPost?, val video: Boolean, val read: Boolean)
+    data class Quick(val code: String?, val post: InstagramPost?, val video: Boolean, val read: Boolean, /** Adresi olmayan videonun kapağı ve yazarı. */ val cover: InstagramPost? = null)
+
+    // Ön bilgi ile asıl okuma aynı anda sorar; siteye tek istek gider.
+    private val lock = Mutex()
+    private var recent: Triple<String, Quick, Long>? = null
 
     /** Az önce hiçbir yerde bulunamadıysa null döner. */
-    suspend fun quick(url: String): Quick? {
+    suspend fun quick(url: String): Quick? = lock.withLock {
+        recent?.takeIf { it.first == url && missed == null && System.nanoTime() - it.third < SHARE_NS }?.second ?: ask(url).also { q -> recent = q?.let { Triple(url, it, System.nanoTime()) } }
+    }
+
+    private suspend fun ask(url: String): Quick? {
         missed?.let { (u, at) -> missed = null; if (u == url && System.nanoTime() - at < REPEAT_NS) return null }
         val code = InstagramEmbed.code(url) ?: if (InstagramEmbed.isShareLink(url)) quiet { InstagramEmbed.code(fetcher.open(url).url) } else return Quick(null, null, false, true)
         val post = code?.let { quiet { InstagramEmbed.parse(fetcher.text(embed(it), OPEN)) } }
         val hidden = post != null && !post.partial && post.items.size == 1 && post.items[0].let { it.isVideo && it.video == null }
-        return Quick(code, good(url, post), hidden || InstagramEmbed.isVideoLink(url), hidden)
+        return Quick(code, good(url, post), hidden || InstagramEmbed.isVideoLink(url), hidden, post.takeIf { hidden })
     }
 
     /** Sayfaları telefonun tarayıcısında açar; saniyeler sürebilir. */
@@ -54,6 +64,7 @@ class InstagramReader(private val fetcher: PageFetcher, private val sniffer: Pag
     private companion object {
         // Boş Cookie başlığı, varsa kayıtlı Instagram oturumunun eklenmesini önler.
         val OPEN = mapOf("User-Agent" to Brand.NAME, "Cookie" to "")
+        const val SHARE_NS = 15_000_000_000L
         const val REPEAT_NS = 90_000_000_000L
     }
 }

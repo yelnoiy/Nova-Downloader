@@ -34,9 +34,11 @@ data class Quality(
     /** Doğrudan dosya ya da kalitenin kendi yayın listesi; tek adresten seçiliyorsa null. */
     val directUrl: String? = null,
     /** Yayının saniyedeki biti; boyutu süreyle hesaplamak için. */
-    val bitrate: Long? = null
+    val bitrate: Long? = null,
+    /** Kesin kaliteler henüz okunmadı; en çok bu yükseklikteki (0: en iyi) kalite istenir. */
+    val upTo: Boolean = false
 ) {
-    val label: String get() = if (height > 0) "${height}p" else "Özgün"
+    val label: String get() = if (upTo) { if (height > 0) "En çok ${height}p" else "En iyi kalite" } else if (height > 0) "${height}p" else "Özgün"
 }
 
 data class SubtitleTrack(val lang: String, val name: String, val automatic: Boolean)
@@ -83,7 +85,9 @@ data class MediaAnalysis(
     /** İndirmeler bu alt klasöre konur (örneğin sanatçı/eser). */
     val folder: String? = null,
     /** Sayfada oynatıcı izi var ama video adresi HTML'de yok; sayfa çalıştırılırsa bulunabilir. */
-    val maybeVideo: Boolean = false
+    val maybeVideo: Boolean = false,
+    /** Yalnızca ad ve kapak biliniyor; kaliteler arkada okunuyor. */
+    val pending: Boolean = false
 )
 
 /** Bir sitenin bağlantısını tanıyıp medya listesine çevirir. */
@@ -102,6 +106,8 @@ interface PlatformAdapter {
     fun browserUrl(url: String): String = url
     /** Medya bulunamazsa null döner ve sıradaki yöntem denenir. */
     suspend fun analyze(url: String): MediaAnalysis?
+    /** Ad ve kapağı [analyze] bitmeden gösterir; siteden hızlıca öğrenilemiyorsa null. */
+    suspend fun preview(url: String): MediaAnalysis? = null
 }
 
 /** Dahili tarayıcıda açılmış oturumların çerezleri. */

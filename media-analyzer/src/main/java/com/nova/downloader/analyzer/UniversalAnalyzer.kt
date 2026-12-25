@@ -18,6 +18,7 @@ import com.nova.downloader.core.VideoSource
 import com.nova.downloader.core.section
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -26,7 +27,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
+import java.util.concurrent.atomic.AtomicBoolean
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -39,6 +42,13 @@ class UniversalAnalyzer @Inject constructor(private val fetcher: PageFetcher, ad
     private val probe = StreamProbe(fetcher)
     private val all = adapters.sortedByDescending { it.priority }
     val platforms: List<PlatformAdapter> get() = all.filter { it.priority >= 0 }
+
+    /** [analyze] sürerken gösterilecek ad ve kapak. Yalnızca hız içindir; hatası sonucu etkilemez. */
+    suspend fun preview(input: String): MediaAnalysis? {
+        val url = Urls.normalize(input) ?: return null
+        val site = platforms.firstOrNull { it.section == Section.VIDEO && it.matches(url) } ?: return null
+        return try { site.preview(url)?.copy(pending = true) } catch (e: CancellationException) { throw e } catch (e: Exception) { null }
+    }
 
     suspend fun analyze(input: String, prefer: Section? = null): MediaAnalysis {
         val url = Urls.normalize(input) ?: throw NovaException(ErrorKind.INVALID_URL)
@@ -206,19 +216,33 @@ class AnalysisSession @Inject constructor(private val analyzer: UniversalAnalyze
 
     /** [from] null ise ana ekrandan başlatılmıştır ve türe göre yönlendirilir. */
     fun submit(input: String, from: Section? = null) {
-        job?.cancel()
-        states.values.forEach { if (it.value is AnalysisState.Loading) it.value = AnalysisState.Idle }
+        stop()
         val origin = from?.let { states.getValue(it) } ?: _home
         origin.value = AnalysisState.Loading(input)
         job = scope.launch {
+            val placed = AtomicBoolean()
+            val early = if (from == Section.IMAGE) null else launch { analyzer.preview(input)?.let { ensureActive(); placed.set(true); show(it, origin, from) } }
+            // Ön bilgi ekrandaysa sonuç aynı yerde güncellenir; kullanıcı bu arada başka ekrana geçtiyse geri çekilmez.
+            suspend fun shown(): Boolean { early?.cancelAndJoin(); return placed.get() }
             try {
-                show(find(input, from) { origin.value = AnalysisState.Loading(input, true) }, origin, from)
+                val media = find(input, from) { if (origin.value is AnalysisState.Loading) origin.value = AnalysisState.Loading(input, true) }
+                if (!shown()) show(media, origin, from)
+                else if (media.videos.isNotEmpty()) states.getValue(Section.VIDEO).let { if (pending(it.value)) it.value = AnalysisState.Ready(media) }
+                else { states.getValue(Section.VIDEO).value = AnalysisState.Idle; show(media, origin, Section.VIDEO) }
             } catch (e: CancellationException) { throw e } catch (e: Exception) {
                 val url = Urls.normalize(input) ?: input
                 val login = analyzer.platforms.firstOrNull { it.matches(url) && it.loginUrl != null }?.loginUrl
-                origin.value = AnalysisState.Failed(url, Errors.from(e), login, analyzer.platforms.firstOrNull { it.matches(url) }?.browserUrl(url) ?: url)
+                val target = if (shown()) states.getValue(Section.VIDEO) else origin
+                target.value = AnalysisState.Failed(url, Errors.from(e), login, analyzer.platforms.firstOrNull { it.matches(url) }?.browserUrl(url) ?: url)
             }
         }
+    }
+
+    private fun pending(s: AnalysisState) = (s as? AnalysisState.Ready)?.media?.pending == true
+
+    private fun stop() {
+        job?.cancel()
+        states.values.forEach { if (it.value is AnalysisState.Loading || pending(it.value)) it.value = AnalysisState.Idle }
     }
 
     /** Önce hızlı yöntemler; video çıkmazsa sayfa arkada açılıp oynatıcının yüklediği adres aranır. */
@@ -242,7 +266,7 @@ class AnalysisSession @Inject constructor(private val analyzer: UniversalAnalyze
 
     /** Tarayıcının bulduğu medyayı gösterir. */
     fun present(pageUrl: String, title: String, videos: List<SniffedMedia>, images: List<ImageItem>) {
-        job?.cancel()
+        stop()
         _home.value = AnalysisState.Loading(pageUrl)
         job = scope.launch {
             try { show(analyzer.detected(pageUrl, title, videos, images), _home, null) }

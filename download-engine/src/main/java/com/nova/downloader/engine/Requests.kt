@@ -24,7 +24,7 @@ data class VideoChoice(
 object Requests {
     fun video(m: MediaAnalysis, c: VideoChoice, s: NovaSettings): DownloadEntity {
         val title = if (m.videos.size > 1 && c.source.label.isNotBlank()) "${m.title} - ${c.source.label}".takeIf { c.source.label != m.title } ?: m.title else m.title
-        val label = if (c.audio != null) "ses" else c.quality?.label?.takeIf { c.quality.height > 0 }
+        val label = if (c.audio != null) "ses" else c.quality?.label?.takeIf { c.quality.height > 0 && !c.quality.upTo }
         val template = if (label == null) listOf("[{kalite}]", "({kalite})", "{kalite}").fold(s.videoTemplate) { t, part -> t.replace(part, "") } else s.videoTemplate
         val name = Names.apply(template, title, m.author, m.platform, label, c.source.playlistItem)
         val kind = when { c.audio != null || m.kind == MediaKind.AUDIO -> MediaKind.AUDIO; c.asMovie -> MediaKind.MOVIE; else -> MediaKind.VIDEO }

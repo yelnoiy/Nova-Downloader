@@ -119,6 +119,32 @@ class AnalyzerTest {
         s.submit(url("/yok"), Section.VIDEO); assertEquals(ErrorKind.NOT_FOUND, (s.await(Section.VIDEO) as AnalysisState.Failed).error.kind)
     }
 
+    private fun early(full: suspend () -> MediaAnalysis) = AnalysisSession(UniversalAnalyzer(PageFetcher(OkHttpClient()), setOf(object : PlatformAdapter {
+        override val id = "k"; override val displayName = "k"; override val section = Section.VIDEO; override val priority = 50
+        override fun matches(url: String) = true
+        override suspend fun preview(url: String) = video(url, Manifests.upTo(false))
+        override suspend fun analyze(url: String) = full()
+    })), object : PageSniffer { override suspend fun sniff(url: String) = null })
+    private fun video(url: String, q: List<Quality>) = MediaAnalysis(url, MediaKind.VIDEO, "t", "k", videos = listOf(VideoSource("1", url, "v", Transport.YTDLP, q)))
+    private fun wait(ok: () -> Boolean) = runBlocking { kotlinx.coroutines.withTimeout(10_000) { while (!ok()) kotlinx.coroutines.delay(10) } }
+
+    @Test fun `ad ve kapak beklemeden gosterilir, kaliteler yerine gelir`() {
+        val gate = kotlinx.coroutines.CompletableDeferred<MediaAnalysis>(); val s = early { gate.await() }
+        s.submit("https://k.example/1"); val first = (s.await(Section.VIDEO) as AnalysisState.Ready).media
+        assertTrue(first.pending); assertEquals("En iyi kalite", first.videos[0].qualities[0].label); wait { s.route.value == Section.VIDEO }; assertTrue(s.home.value is AnalysisState.Idle)
+        s.routed(); gate.complete(video("https://k.example/1", listOf(Quality(720))))
+        wait { (s.state(Section.VIDEO).value as? AnalysisState.Ready)?.media?.pending == false }
+        assertNull(s.route.value)
+    }
+
+    @Test fun `on bilgiden sonra gelen hata ve kapatma`() {
+        val gate = kotlinx.coroutines.CompletableDeferred<MediaAnalysis>(); val s = early { gate.await() }
+        s.submit("https://k.example/1"); s.await(Section.VIDEO); gate.completeExceptionally(NovaException(ErrorKind.LOGIN_REQUIRED))
+        wait { s.state(Section.VIDEO).value is AnalysisState.Failed }; assertTrue(s.home.value is AnalysisState.Idle)
+        val open = early { kotlinx.coroutines.awaitCancellation() }
+        open.submit("https://k.example/1"); open.await(Section.VIDEO); open.clear(Section.VIDEO); Thread.sleep(100); assertTrue(open.state(Section.VIDEO).value is AnalysisState.Idle)
+    }
+
     @Test fun `karisik icerikte ekran degistirilir`() {
         val mixed = object : PlatformAdapter {
             override val id = "k"; override val displayName = "k"; override val section = Section.VIDEO; override val priority = 50

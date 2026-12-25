@@ -44,9 +44,19 @@ class InstagramAdapter(
         throw NovaException(ErrorKind.BLOCKED)
     }
 
+    /** Adresi hemen gelen gönderide gereksizdir; yalnızca yt-dlp beklenecekse kapak ve açıklama önden gösterilir. */
+    override suspend fun preview(url: String): MediaAnalysis? {
+        if (fallback == null) return null
+        val cover = reader.quick(url)?.cover ?: return null
+        val i = cover.items[0]
+        return VideoSiteAdapter.early(url, title(cover) ?: "Instagram videosu", displayName, cover.author, i.thumb ?: i.image, (i.height ?: 1) >= (i.width ?: 0))
+    }
+
+    private fun title(post: InstagramPost) = post.caption?.lineSequence()?.firstOrNull { it.isNotBlank() }?.trim()?.take(80)
+
     private fun result(url: String, code: String, post: InstagramPost): MediaAnalysis {
         val headers = mapOf("Referer" to "https://www.instagram.com/")
-        val title = post.caption?.lineSequence()?.firstOrNull { it.isNotBlank() }?.trim()?.take(80) ?: "Instagram $code"
+        val title = title(post) ?: "Instagram $code"
         val clips = post.items.filter { it.video != null }
         val videos = clips.mapIndexed { i, v ->
             val height = if (v.width != null && v.height != null) minOf(v.width!!, v.height!!) else 0

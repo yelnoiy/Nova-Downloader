@@ -89,7 +89,9 @@ fun VideoScreen(
 private fun VideoResult(media: MediaAnalysis, onClear: () -> Unit, onDownload: (MediaAnalysis, VideoChoice) -> Unit, onPreview: (MediaAnalysis, VideoSource) -> Unit, onImages: () -> Unit) {
     var sourceIndex by rememberSaveable(media.pageUrl) { mutableIntStateOf(0) }
     val source = media.videos[sourceIndex.coerceIn(media.videos.indices)]
-    var quality by rememberSaveable(media.pageUrl, sourceIndex) { mutableIntStateOf(0) }
+    // Kaliteler okunurken yapılan seçim, liste gelince en yakın gerçek kaliteye taşınır.
+    var wanted by rememberSaveable(media.pageUrl) { mutableIntStateOf(0) }
+    var quality by rememberSaveable(media.pageUrl, sourceIndex, media.pending) { mutableIntStateOf(if (wanted > 0) source.qualities.indexOfFirst { it.height in 1..wanted }.coerceAtLeast(0) else 0) }
     val audioOnlySource = source.qualities.isEmpty() || media.kind == MediaKind.AUDIO
     var audioMode by rememberSaveable(media.pageUrl, sourceIndex) { mutableStateOf(source.qualities.isEmpty()) }
     var container by rememberSaveable { mutableStateOf(Container.MP4) }
@@ -104,6 +106,12 @@ private fun VideoResult(media: MediaAnalysis, onClear: () -> Unit, onDownload: (
         LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             item { ScreenHeader("Kalite seç", onBack = onClear) }
             item { MediaCard(media, source) { onPreview(media, source) } }
+            if (media.pending) item {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    NovaProgress(null)
+                    Text("Kesin kaliteler okunuyor. Beklemeden de indirebilirsin.", style = MaterialTheme.typography.bodyMedium, color = nova.muted)
+                }
+            }
             if (media.images.isNotEmpty()) item { GhostButton("${media.images.size} görseli göster", onImages, Modifier.fillMaxWidth(), NovaIcons.Image) }
             if (source.live) item { Notice("Bu bir canlı yayın. Zembil yalnızca bitmiş yayınların kaydını indirir.", color = nova.warn) }
             if (media.videos.size > 1) item {
@@ -119,7 +127,7 @@ private fun VideoResult(media: MediaAnalysis, onClear: () -> Unit, onDownload: (
                 item {
                     Column(Modifier.animateContentSize(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         SectionTitle("Çözünürlük")
-                        source.qualities.forEachIndexed { i, q -> QualityRow(q, i == quality) { quality = i } }
+                        source.qualities.forEachIndexed { i, q -> QualityRow(q, i == quality) { quality = i; if (media.pending) wanted = q.height } }
                     }
                 }
                 if (converted && media.kind != MediaKind.AUDIO) item {
@@ -154,7 +162,7 @@ private fun VideoResult(media: MediaAnalysis, onClear: () -> Unit, onDownload: (
         val webm = container.takeIf { it != Container.WEBM || source.hasWebm } ?: Container.MP4
         Box(Modifier.fillMaxWidth().background(nova.bg).padding(horizontal = 16.dp, vertical = 10.dp)) {
             val size = picked?.sizeBytes?.takeIf { !audioMode }?.let { " · ${if (picked.sizeIsEstimate) "≈" else ""}${Format.bytes(it)}" }.orEmpty()
-            PrimaryButton(if (audioMode) "${audio.name} olarak indir" else "${picked?.label ?: ""} indir$size".trim(), {
+            PrimaryButton(if (audioMode) "${audio.name} olarak indir" else if (picked?.upTo == true) "İndir · ${picked.label}" else "${picked?.label ?: ""} indir$size".trim(), {
                 val auto = source.subtitles.any { it.automatic && it.lang in subs && source.subtitles.none { s -> !s.automatic && s.lang == it.lang } }
                 onDownload(media, VideoChoice(source, picked, webm, audio.takeIf { audioMode }, subs, auto, subFormat, movie && !audioMode))
             }, Modifier.fillMaxWidth(), NovaIcons.Download, enabled = !source.live)
@@ -188,6 +196,6 @@ private fun QualityRow(q: Quality, selected: Boolean, onClick: () -> Unit) {
         Text(q.label, Modifier.widthIn(min = 76.dp), style = MaterialTheme.typography.titleLarge, color = main)
         val sharp = if (q.height >= 2160) "4K" else if (q.height >= 1440) "2K" else null
         Text(listOfNotNull(sharp, q.fps?.takeIf { it > 0 }?.let { "$it fps" }, q.codec).joinToString("  "), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = side, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Text(q.sizeBytes?.let { (if (q.sizeIsEstimate) "≈" else "") + Format.bytes(it) } ?: "boyut belirsiz", style = MaterialTheme.typography.titleSmall, color = side)
+        Text(q.sizeBytes?.let { (if (q.sizeIsEstimate) "≈" else "") + Format.bytes(it) } ?: if (q.upTo) "" else "boyut belirsiz", style = MaterialTheme.typography.titleSmall, color = side)
     }
 }

@@ -18,19 +18,33 @@ import com.nova.downloader.engine.InfoCache
 import com.nova.downloader.engine.YtDlp
 import org.json.JSONException
 import org.json.JSONObject
+import java.net.URLEncoder
 import java.util.Locale
 
 /** yt-dlp ile okunan bir video sitesi. */
 class VideoSiteAdapter(
     override val id: String, override val displayName: String, private val domains: List<String>,
     private val yt: YtDlp, private val cookies: CookieFile, private val infos: InfoCache,
-    override val needsLogin: Boolean = false, override val loginUrl: String? = null, override val priority: Int = 50
+    override val needsLogin: Boolean = false, override val loginUrl: String? = null, override val priority: Int = 50,
+    /** Sitenin herkese açık oEmbed adresi: videonun adını ve kapağını hemen verir. */
+    private val oembed: String? = null, private val fetcher: PageFetcher? = null
 ) : PlatformAdapter {
     override val section = Section.VIDEO
     /** Alan adı listesi boşsa her adresi dener (genel yöntem). */
     override fun matches(url: String) = domains.isEmpty() || Urls.hostIs(url, *domains.toTypedArray())
 
-    override suspend fun analyze(url: String): MediaAnalysis? {
+    override suspend fun preview(url: String): MediaAnalysis? {
+        if (oembed == null || fetcher == null) return null
+        val o = JSONObject(fetcher.text(oembed + URLEncoder.encode(url, "UTF-8"), mapOf("Cookie" to "")))
+        // Oynatma listesi ve kanal adreslerinde tek bir video yoktur.
+        if (o.str("type") != "video" || "/playlist" in url) return null
+        val portrait = "/shorts/" in url || (o.num("height") ?: 0) > (o.num("width") ?: 0)
+        return early(url, o.str("title") ?: "${o.str("author_name") ?: displayName} videosu", displayName, o.str("author_name"), o.str("thumbnail_url"), portrait)
+    }
+
+    override suspend fun analyze(url: String): MediaAnalysis? = infos.reading(url) { full(url) }
+
+    private suspend fun full(url: String): MediaAnalysis? {
         // YouTube'un oynatıcı kodunu çözmek telefonda uzun sürer; önce ona gerek duymayan yol denenir. Oturum açıkken o yol yoktur.
         if (id == "youtube") {
             val quick = try { read(url, false) } catch (e: NovaException) { if (e.kind in setOf(ErrorKind.NETWORK, ErrorKind.TIMEOUT, ErrorKind.RATE_LIMITED)) throw e else null }
@@ -60,16 +74,22 @@ class VideoSiteAdapter(
     companion object {
         private const val LOW = 360
 
+        /** Kaliteler okunmadan indirilebilecek sonuç. */
+        fun early(url: String, title: String, platform: String, author: String?, thumbnail: String?, portrait: Boolean, headers: Map<String, String> = emptyMap()) = MediaAnalysis(
+            url, MediaKind.VIDEO, title, platform, author, thumbnail,
+            videos = listOf(VideoSource("ana", url, title, Transport.YTDLP, Manifests.upTo(portrait), hasAudioOnly = true, headers = headers))
+        )
+
         fun all(yt: YtDlp, cookies: CookieFile, infos: InfoCache, fetcher: PageFetcher, ig: InstagramReader) = listOf<PlatformAdapter>(
-            VideoSiteAdapter("youtube", "YouTube", listOf("youtube.com", "youtu.be"), yt, cookies, infos),
+            VideoSiteAdapter("youtube", "YouTube", listOf("youtube.com", "youtu.be"), yt, cookies, infos, oembed = "https://www.youtube.com/oembed?format=json&url=", fetcher = fetcher),
             ArchiveAdapter(fetcher),
             InstagramAdapter(ig, Section.VIDEO, VideoSiteAdapter("instagram-ytdlp", "Instagram", listOf("instagram.com"), yt, cookies, infos)),
-            VideoSiteAdapter("tiktok", "TikTok", listOf("tiktok.com"), yt, cookies, infos),
+            VideoSiteAdapter("tiktok", "TikTok", listOf("tiktok.com"), yt, cookies, infos, oembed = "https://www.tiktok.com/oembed?url=", fetcher = fetcher),
             VideoSiteAdapter("facebook", "Facebook", listOf("facebook.com", "fb.watch"), yt, cookies, infos, true, "https://m.facebook.com/login"),
             VideoSiteAdapter("x", "X / Twitter", listOf("x.com", "twitter.com"), yt, cookies, infos, false, "https://x.com/login"),
             VideoSiteAdapter("reddit-video", "Reddit", listOf("reddit.com", "v.redd.it"), yt, cookies, infos, false, "https://www.reddit.com/login", priority = 40),
-            VideoSiteAdapter("vimeo", "Vimeo", listOf("vimeo.com"), yt, cookies, infos),
-            VideoSiteAdapter("dailymotion", "Dailymotion", listOf("dailymotion.com", "dai.ly"), yt, cookies, infos),
+            VideoSiteAdapter("vimeo", "Vimeo", listOf("vimeo.com"), yt, cookies, infos, oembed = "https://vimeo.com/api/oembed.json?url=", fetcher = fetcher),
+            VideoSiteAdapter("dailymotion", "Dailymotion", listOf("dailymotion.com", "dai.ly"), yt, cookies, infos, oembed = "https://www.dailymotion.com/services/oembed?format=json&url=", fetcher = fetcher),
             VideoSiteAdapter("twitch", "Twitch", listOf("twitch.tv"), yt, cookies, infos),
             VideoSiteAdapter("pinterest-video", "Pinterest", listOf("pinterest.com", "pin.it"), yt, cookies, infos),
             VideoSiteAdapter("genel", "Diğer siteler", emptyList(), yt, cookies, infos, priority = -1)

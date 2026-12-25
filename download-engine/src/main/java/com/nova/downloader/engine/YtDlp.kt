@@ -17,6 +17,7 @@ import com.yausername.youtubedl_android.YoutubeDLException
 import com.yausername.youtubedl_android.YoutubeDLRequest
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -39,6 +40,7 @@ import java.io.File
 import java.io.IOException
 import java.security.MessageDigest
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -265,6 +267,8 @@ class YtDlpTask @Inject constructor(private val yt: YtDlp, private val cookies: 
                 }
             }
         }
+        // Kaliteler hâlâ okunuyorsa aynı siteyi ikinci kez okumak yerine o sonuç beklenir.
+        withTimeoutOrNull(60_000) { infos.await(url) }
         val info = infos.find(url, opt.playlistItem)
         try { attempt(info) } catch (e: NovaException) {
             // Analizden kalan adreslerin süresi dolmuş olabilir; bu kez site baştan okunur.
@@ -283,6 +287,8 @@ class YtDlpTask @Inject constructor(private val yt: YtDlp, private val cookies: 
             headers: Map<String, String>, opt: YtOptions, dir: File, connections: Int, retries: Int, speedLimit: Long, cookieFile: File?, info: File? = null
         ): List<Pair<String, String?>> = buildList {
             add("--newline" to null); add("--progress" to null); add("--no-mtime" to null); add("--continue" to null)
+            // Ön bilgiyle başlatılan indirmede yayının canlı olduğu bilinmez; bitmeyen kayıt başlatılmaz.
+            add("--match-filters" to "!is_live")
             add("--progress-template" to YtProgress.TEMPLATE)
             add("-o" to File(dir, "media.%(ext)s").path)
             add("-N" to connections.coerceIn(1, 16).toString())
@@ -324,6 +330,15 @@ class InfoCache(private val dir: File, private val now: () -> Long) {
             file(url, item).run { writeText(json); setLastModified(now()) }
         }
     }
+    private val open = ConcurrentHashMap<String, CompletableDeferred<Unit>>()
+    suspend fun <T> reading(url: String, block: suspend () -> T): T {
+        val done = CompletableDeferred<Unit>()
+        open[url] = done
+        try { return block() } finally { open.remove(url, done); done.complete(Unit) }
+    }
+    /** Bu adres şu an okunuyorsa bitmesini bekler. */
+    suspend fun await(url: String) { open[url]?.await() }
+
     fun find(url: String, item: Int?): File? = file(url, item).takeIf { it.isFile && now() - it.lastModified() <= MAX_AGE }
 
     private companion object { const val MAX_AGE = 2 * 3_600_000L }
