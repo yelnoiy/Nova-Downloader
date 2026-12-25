@@ -283,7 +283,7 @@ class DownloadManager @Inject constructor(
             FileTypes.kindOf(FileTypes.extOf(name)) == MediaKind.AUDIO -> MediaKind.AUDIO
             else -> item.kind
         }
-        val main = publisher.publish(files[0], name, kind, item.folder, s.folderUri)
+        val main = publisher.publish(files[0], name, kind, item.folder, s.folderFor(kind))
         val keep = settings.settings.first().keepHistory
         withContext(NonCancellable) {
             if (keep) dao.finish(item.id, main.name, main.uri, main.sha256, main.size, kind, System.currentTimeMillis()) else dao.delete(listOf(item.id))
@@ -293,7 +293,7 @@ class DownloadManager @Inject constructor(
         for (sub in files.drop(1)) {
             // media.tr.srt -> Film.tr.srt; ana dosya hazır olduğundan altyazı hatası indirmeyi bozmaz.
             runCatching {
-                val p = publisher.publish(sub, stem + sub.name.removePrefix("media"), kind, item.folder, s.folderUri)
+                val p = publisher.publish(sub, stem + sub.name.removePrefix("media"), kind, item.folder, s.folderFor(kind))
                 if (keep) dao.insert(listOf(item.copy(
                     id = 0, title = p.name, fileName = p.name, kind = MediaKind.FILE, transport = Transport.HTTP, thumbnail = null, quality = null, options = "{}",
                     groupId = "sub:${item.id}", status = DownloadStatus.DONE, totalBytes = p.size, doneBytes = p.size, fileUri = p.uri, sha256 = p.sha256, finishedAt = System.currentTimeMillis()

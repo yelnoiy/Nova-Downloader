@@ -148,7 +148,7 @@ private fun VideoResult(media: MediaAnalysis, onClear: () -> Unit, onDownload: (
                         }
                     }
                 }
-                if (media.kind != MediaKind.AUDIO) item { SwitchRow("Film olarak kaydet", "Filmler klasöründe kendi adıyla bir klasör açılır.", movie) { movie = it } }
+                if (media.kind != MediaKind.AUDIO) item { SwitchRow("Film olarak kaydet", "Kitaplıkta filmler arasında görünür. Kendi klasörünü seçmediysen Filmler altına konur.", movie) { movie = it } }
             } else item {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     SectionTitle("Ses biçimi")

@@ -140,5 +140,17 @@ class ScreensTest {
         show("ayar-gecmis") { SettingsScreen(s, { f -> s = f(s) }, storage, {}, {}, {}, {}, "2.0.2", true, UpdateState.Idle, {}, {}, {}, "", false, {}, null, {}) }
         rule.onNodeWithText("İndirme geçmişini tut").performClick(); assertFalse(s.keepHistory)
     }
+    @Test @Config(qualifiers = "w400dp-h2300dp-xhdpi") fun `gorsel klasoru secilir`() {
+        var s = NovaSettings(folderUri = "u", folderLabel = "IDM", imageFolderUri = "x", imageFolderLabel = "X"); var asked = 0
+        show("ayar-klasor") { SettingsScreen(s, { f -> s = f(s) }, storage, {}, {}, {}, {}, "2.0.6", true, UpdateState.Idle, {}, {}, {}, "", false, {}, null, {}) { asked++ } }
+        rule.onNodeWithText("Görsel klasörü seç").performClick(); assertEquals(1, asked)
+        rule.onNodeWithText("Kaldır").performClick(); assertEquals("" to "u", s.imageFolderUri to s.folderUri)
+    }
+    @Test fun `secilen klasor acilir`() {
+        val tree = "content://com.android.externalstorage.documents/tree/primary%3AIDM"
+        val want = "content://com.android.externalstorage.documents/document/primary%3AIDM"
+        for (u in listOf(tree, "$tree/document/primary%3AIDM%2Fa.mp4")) assertEquals(want, chosenFolder(u).toString())
+        for (u in listOf(null, "", "content://media/external/downloads/5")) assertNull(chosenFolder(u))
+    }
     @Test fun `logo`() = show("logo") { androidx.compose.foundation.layout.Column { for (id in listOf(R.mipmap.ic_launcher, com.nova.downloader.engine.R.drawable.ic_nova_notice)) androidx.compose.ui.viewinterop.AndroidView({ c -> android.widget.ImageView(c).apply { setImageResource(id) } }, Modifier.size(200.dp)) } }
 }

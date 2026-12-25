@@ -65,7 +65,7 @@ class UpdaterTest {
     }
     @Test fun `ayarlar kalici`() = runBlocking {
         val s = DataStoreSettings(context); assertEquals(NovaSettings(), s.settings.first())
-        s.update { it.copy(maxConcurrent = 99, theme = ThemeMode.LIGHT, speedLimit = 5) }
-        s.settings.first().let { assertEquals(10, it.maxConcurrent); assertEquals(ThemeMode.LIGHT, it.theme); assertEquals(5L, it.speedLimit) }
+        s.update { it.copy(maxConcurrent = 99, theme = ThemeMode.LIGHT, speedLimit = 5, folderUri = "a", imageFolderUri = "b", imageFolderLabel = "X") }
+        s.settings.first().let { assertEquals(10, it.maxConcurrent); assertEquals(ThemeMode.LIGHT, it.theme); assertEquals(5L, it.speedLimit); assertEquals(listOf("a", "b", "X"), listOf(it.folderUri, it.imageFolderUri, it.imageFolderLabel)) }
     }
 }

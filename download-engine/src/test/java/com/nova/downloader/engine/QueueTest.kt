@@ -54,8 +54,10 @@ class QueueTest {
         override suspend fun version() = "x"
         override suspend fun update() = false
     }
+    private val trees = mutableListOf<Pair<String, String>>()
     private val publisher = object : Publisher {
         override suspend fun publish(file: File, name: String, kind: MediaKind, folder: String, treeUri: String): Published {
+            trees += name to treeUri
             val t = out.resolve(folder).apply { mkdirs() }.resolve(name); file.copyTo(t, true)
             return Published(t.path, name, t.length(), "sha")
         }
@@ -99,6 +101,16 @@ class QueueTest {
         assertEquals("NOT_FOUND", all[1].errorKind)
         assertArrayEquals(data, out.resolve("S/E/c.png").readBytes())
         assertTrue(WorkDirs(tmp.root).base.listFiles().orEmpty().none { it.name == "1" })
+    }
+
+    @Test fun `gorseller ayri klasore gider`() = runBlocking {
+        prefs.value = prefs.value.copy(folderUri = "IDM", imageFolderUri = "X")
+        manager.enqueue(listOf(item("a.png"), item("b.zip", kind = MediaKind.FILE))); manager.runQueue()
+        prefs.value = prefs.value.copy(imageFolderUri = "")
+        manager.enqueue(listOf(item("c.png"))); manager.runQueue()
+        assertEquals(mapOf("a.png" to "X", "b.zip" to "IDM", "c.png" to "IDM"), trees.toMap())
+        val s = NovaSettings(folderUri = "IDM", imageFolderUri = "X")
+        assertEquals(listOf("X", "X", "IDM", "IDM", "IDM", "IDM"), listOf(MediaKind.IMAGE, MediaKind.GALLERY, MediaKind.VIDEO, MediaKind.MOVIE, MediaKind.AUDIO, MediaKind.FILE).map(s::folderFor))
     }
 
     @Test fun `duraklat devam et iptal`() = runBlocking {

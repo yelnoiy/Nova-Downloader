@@ -68,10 +68,13 @@ class SettingsViewModel @Inject constructor(
     init { viewModelScope.launch { engine.value = runCatching { yt.version() }.getOrNull() ?: "kurulamadı" } }
 
     fun set(f: (NovaSettings) -> NovaSettings) { viewModelScope.launch { repo.update(f) } }
-    fun folder(uri: Uri?) {
+    fun folder(uri: Uri?, images: Boolean) {
         if (uri == null) return
         runCatching { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION) }
-            .onSuccess { set { s -> s.copy(folderUri = uri.toString(), folderLabel = Uri.decode(uri.lastPathSegment.orEmpty()).substringAfter(':').ifEmpty { "Seçilen klasör" }) } }
+            .onSuccess {
+                val label = Uri.decode(uri.lastPathSegment.orEmpty()).substringAfter(':').ifEmpty { "Seçilen klasör" }
+                set { s -> if (images) s.copy(imageFolderUri = uri.toString(), imageFolderLabel = label) else s.copy(folderUri = uri.toString(), folderLabel = label) }
+            }
             .onFailure { message.value = "Bu klasöre erişim izni alınamadı." }
     }
     fun clearHistory() { viewModelScope.launch { dao.clearHistory(); message.value = "İndirme geçmişi temizlendi. Dosyalar silinmedi." } }
@@ -98,10 +101,11 @@ fun SettingsRoute(vm: SettingsViewModel = hiltViewModel()) {
     val engine by vm.engine.collectAsStateWithLifecycle()
     val busy by vm.engineBusy.collectAsStateWithLifecycle()
     val context = LocalContext.current
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { vm.folder(it) }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { vm.folder(it, false) }
+    val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { vm.folder(it, true) }
     s?.let {
         SettingsScreen(it, vm::set, readStorage(), { picker.launch(null) }, vm::clearHistory, vm::clean, vm::signOut, vm.config.versionName, vm.updatesEnabled, update, vm::checkUpdate, vm::download,
-            { f -> context.startActivity(vm.installIntent(f)) }, engine, busy, vm::updateEngine, message) { vm.message.value = null }
+            { f -> context.startActivity(vm.installIntent(f)) }, engine, busy, vm::updateEngine, message, { vm.message.value = null }) { imagePicker.launch(null) }
     }
 }
 
@@ -109,7 +113,7 @@ fun SettingsRoute(vm: SettingsViewModel = hiltViewModel()) {
 fun SettingsScreen(
     s: NovaSettings, set: ((NovaSettings) -> NovaSettings) -> Unit, storage: Storage, onFolder: () -> Unit, onClearHistory: () -> Unit, onClean: () -> Unit, onSignOut: () -> Unit,
     version: String, updatesEnabled: Boolean, update: UpdateState, onCheck: () -> Unit, onDownload: () -> Unit, onInstall: (java.io.File) -> Unit,
-    engine: String, engineBusy: Boolean, onEngine: () -> Unit, message: String?, onMessageSeen: () -> Unit
+    engine: String, engineBusy: Boolean, onEngine: () -> Unit, message: String?, onMessageSeen: () -> Unit, onImageFolder: () -> Unit = {}
 ) {
     var ask by rememberSaveable { mutableStateOf<String?>(null) }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
@@ -135,6 +139,12 @@ fun SettingsScreen(
                     GhostButton("Klasör seç", onFolder, icon = NovaIcons.Folder)
                     if (s.folderUri.isNotEmpty()) GhostButton("Varsayılana dön", { set { it.copy(folderUri = "", folderLabel = "") } })
                 }
+                Label("Görsel klasörü", if (s.imageFolderUri.isEmpty()) "İndirme klasörüyle aynı" else s.imageFolderLabel)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    GhostButton("Görsel klasörü seç", onImageFolder, icon = NovaIcons.Image)
+                    if (s.imageFolderUri.isNotEmpty()) GhostButton("Kaldır", { set { it.copy(imageFolderUri = "", imageFolderLabel = "") } })
+                }
+                Text("Seçtiğin klasöre dosyalar doğrudan konur, içinde alt klasör açılmaz.", style = MaterialTheme.typography.bodySmall, color = nova.muted)
                 Template("Video adı", s.videoTemplate) { v -> set { it.copy(videoTemplate = v) } }
                 Template("Görsel adı", s.imageTemplate) { v -> set { it.copy(imageTemplate = v) } }
                 Text("Kullanılabilenler: ${Names.placeholders.joinToString(" ")}", style = MaterialTheme.typography.bodySmall, color = nova.muted)

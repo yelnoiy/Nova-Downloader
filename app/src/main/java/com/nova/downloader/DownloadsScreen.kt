@@ -43,6 +43,7 @@ import com.nova.downloader.settings.Confirm
 import com.nova.downloader.ui.*
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.text.DateFormat
@@ -52,7 +53,8 @@ import java.util.Locale
 import javax.inject.Inject
 
 @HiltViewModel
-class DownloadsViewModel @Inject constructor(private val manager: DownloadManager, private val dao: DownloadDao) : ViewModel() {
+class DownloadsViewModel @Inject constructor(private val manager: DownloadManager, private val dao: DownloadDao, repo: SettingsRepository) : ViewModel() {
+    val folder = repo.settings.map { it.folderUri }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), "")
     val active = dao.observeActive().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
     val done = dao.observeDone().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
     val live = manager.live
@@ -104,8 +106,12 @@ private fun launch(c: Context, i: Intent, missing: String) = try { c.startActivi
 
 private fun share(c: Context, d: DownloadEntity) = launch(c, Intent.createChooser(Intent(Intent.ACTION_SEND).setType(FileTypes.mimeOf(d.fileName)).putExtra(Intent.EXTRA_STREAM, Uri.parse(d.fileUri)).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), d.fileName), "Paylaşılamadı.")
 
-private fun openFolder(c: Context) {
-    val folder = Intent(Intent.ACTION_VIEW).setDataAndType(DocumentsContract.buildDocumentUri("com.android.externalstorage.documents", "primary:Download/${com.nova.downloader.core.Brand.FOLDER}"), DocumentsContract.Document.MIME_TYPE_DIR)
+/** Dosya kullanıcının seçtiği bir klasördeyse o klasörün adresi. */
+internal fun chosenFolder(uri: String?): Uri? = uri?.takeIf { it.isNotEmpty() }?.let(Uri::parse)?.takeIf { it.authority != android.provider.MediaStore.AUTHORITY && it.pathSegments.firstOrNull() == "tree" }
+    ?.let { DocumentsContract.buildDocumentUri(it.authority, DocumentsContract.getTreeDocumentId(it)) }
+
+private fun openFolder(c: Context, chosen: Uri?) {
+    val folder = Intent(Intent.ACTION_VIEW).setDataAndType(chosen ?: DocumentsContract.buildDocumentUri("com.android.externalstorage.documents", "primary:Download/${com.nova.downloader.core.Brand.FOLDER}"), DocumentsContract.Document.MIME_TYPE_DIR)
     try { c.startActivity(folder) } catch (e: Exception) { launch(c, Intent(android.app.DownloadManager.ACTION_VIEW_DOWNLOADS), "Dosya yöneticisi bulunamadı.") }
 }
 
@@ -114,16 +120,17 @@ fun DownloadsRoute(onPlay: (PlayerRequest) -> Unit, onView: (ViewerRequest) -> U
     val active by vm.active.collectAsStateWithLifecycle()
     val done by vm.done.collectAsStateWithLifecycle()
     val live by vm.live.collectAsStateWithLifecycle()
+    val folder by vm.folder.collectAsStateWithLifecycle()
     val c = LocalContext.current
     val a = active ?: return; val d = done ?: return
-    DownloadsScreen(a, d, live, vm::act, vm::pauseAll, vm::resumeAll, { openDownload(c, it, d, onPlay, onView) }, { share(c, it) }, { openFolder(c) })
+    DownloadsScreen(a, d, live, vm::act, vm::pauseAll, vm::resumeAll, { openDownload(c, it, d, onPlay, onView) }, { share(c, it) }, { d -> openFolder(c, chosenFolder(if (d != null) d.fileUri else folder)) })
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DownloadsScreen(
     active: List<DownloadEntity>, done: List<DownloadEntity>, live: Map<Long, LiveProgress>, onAct: (Action, DownloadEntity) -> Unit, onPauseAll: () -> Unit, onResumeAll: () -> Unit,
-    onOpen: (DownloadEntity) -> Unit, onShare: (DownloadEntity) -> Unit, onFolder: () -> Unit, startTab: Int = if (active.isEmpty() && done.isNotEmpty()) 1 else 0
+    onOpen: (DownloadEntity) -> Unit, onShare: (DownloadEntity) -> Unit, onFolder: (DownloadEntity?) -> Unit, startTab: Int = if (active.isEmpty() && done.isNotEmpty()) 1 else 0
 ) {
     var tab by rememberSaveable { mutableIntStateOf(startTab) }
     var query by rememberSaveable { mutableStateOf("") }
@@ -135,7 +142,7 @@ fun DownloadsScreen(
     var deleting by remember { mutableStateOf<DownloadEntity?>(null) }
     val shown = remember(done, query, filter, sort) { library(done, query, filter, sort) }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        item { ScreenHeader("İndirmeler") { IconBtn(NovaIcons.Folder, "İndirme klasörünü aç", onFolder) } }
+        item { ScreenHeader("İndirmeler") { IconBtn(NovaIcons.Folder, "İndirme klasörünü aç", { onFolder(null) }) } }
         item { Segments(listOf(if (active.isEmpty()) "Yolda" else "Yolda (${active.size})", "Kitaplık"), tab, { tab = it }) }
         if (tab == 0) {
             if (active.isEmpty()) item { EmptyState(NovaIcons.Basket, "Zembil boş", "Ana sayfaya bir bağlantı yapıştır; indirdiklerin yoldayken burada görünür.") }
@@ -174,14 +181,14 @@ fun DownloadsScreen(
         ModalBottomSheet({ sheet = null }, containerColor = nova.surface) {
             Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(d.fileName, style = MaterialTheme.typography.titleMedium, color = nova.text)
-                listOf("Boyut" to Format.bytes(d.totalBytes), "Kaynak" to d.platform, "Kalite" to d.quality.orEmpty(), "Klasör" to d.folder, "Tarih" to d.finishedAt?.let { DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT, Locale("tr")).format(Date(it)) }.orEmpty(), "SHA-256" to d.sha256.orEmpty())
+                listOf("Boyut" to Format.bytes(d.totalBytes), "Kaynak" to d.platform, "Kalite" to d.quality.orEmpty(), "Klasör" to (chosenFolder(d.fileUri)?.let { Uri.decode(it.lastPathSegment.orEmpty()).substringAfter(':') } ?: d.folder), "Tarih" to d.finishedAt?.let { DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT, Locale("tr")).format(Date(it)) }.orEmpty(), "SHA-256" to d.sha256.orEmpty())
                     .filter { it.second.isNotBlank() }.forEach { (k, v) -> Row { Text(k, Modifier.width(84.dp), style = MaterialTheme.typography.bodyMedium, color = nova.muted); Text(v, style = MaterialTheme.typography.bodyMedium, color = nova.text) } }
                 Spacer(Modifier.height(4.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     GhostButton("Aç", { sheet = null; onOpen(d) }, Modifier.weight(1f), NovaIcons.Play); GhostButton("Paylaş", { sheet = null; onShare(d) }, Modifier.weight(1f), NovaIcons.Share)
                 }
                 GhostButton(if (d.favorite) "Favorilerden çıkar" else "Favorilere ekle", { sheet = null; onAct(Action.FAVORITE, d) }, Modifier.fillMaxWidth(), if (d.favorite) NovaIcons.StarFill else NovaIcons.Star)
-                GhostButton("Konumunu aç", { sheet = null; onFolder() }, Modifier.fillMaxWidth(), NovaIcons.Folder)
+                GhostButton("Konumunu aç", { sheet = null; onFolder(d) }, Modifier.fillMaxWidth(), NovaIcons.Folder)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     GhostButton("Listeden kaldır", { sheet = null; onAct(Action.FORGET, d) }, Modifier.weight(1f), NovaIcons.Close); GhostButton("Dosyayı sil", { sheet = null; deleting = d }, Modifier.weight(1f), NovaIcons.Trash, danger = true)
                 }

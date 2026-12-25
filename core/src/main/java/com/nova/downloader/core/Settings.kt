@@ -26,8 +26,14 @@ data class NovaSettings(
     val autoUpdate: Boolean = true,
     val skippedVersion: Int = 0,
     /** Kapalıysa biten indirmenin kaydı tutulmaz; dosya telefonda kalır. */
-    val keepHistory: Boolean = true
-)
+    val keepHistory: Boolean = true,
+    /** Görseller için ayrı klasör; boşsa [folderUri] geçerlidir. */
+    val imageFolderUri: String = "",
+    val imageFolderLabel: String = ""
+) {
+    /** Bu türün kaydedileceği seçili klasör; boşsa İndirilenler/Zembil. */
+    fun folderFor(kind: MediaKind) = if (kind == MediaKind.IMAGE || kind == MediaKind.GALLERY) imageFolderUri.ifEmpty { folderUri } else folderUri
+}
 
 interface SettingsRepository {
     val settings: Flow<NovaSettings>
