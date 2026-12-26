@@ -110,6 +110,18 @@ class ScreensTest {
         assertEquals(listOf("https://www.deviantart.com/users/login", "https://accounts.pixiv.net/login"), opened)
     }
     @Test fun `suren indirmeler`() = show("indirmeler-koyu") { Downloads(0) }
+    @Test fun `dosya secenekleri ve silme onayi`() {
+        show("secenekler") { Downloads(1) }
+        // Alt pencere ve onay kutusu ayrı pencerelerde açılır; en üstteki pencere çizilir.
+        fun top(name: String) = rule.runOnUiThread {
+            val g = Class.forName("android.view.WindowManagerGlobal"); val views = g.getMethod("getWindowViews").invoke(g.getMethod("getInstance").invoke(null)) as List<*>
+            val v = views.map { it as android.view.View }.last { it.width > 0 }; val b = android.graphics.Bitmap.createBitmap(v.width, v.height, android.graphics.Bitmap.Config.ARGB_8888); v.draw(android.graphics.Canvas(b))
+            java.io.File("build/ekranlar/$name.png").outputStream().use { b.compress(android.graphics.Bitmap.CompressFormat.PNG, 90, it) }
+        }
+        rule.onAllNodes(androidx.compose.ui.test.hasContentDescription("Seçenekler"))[0].performClick(); repeat(5) { rule.mainClock.advanceTimeBy(300); org.robolectric.shadows.ShadowLooper.idleMainLooper() }; top("secenekler")
+        rule.onNodeWithText("Dosyayı sil").performClick(); repeat(5) { rule.mainClock.advanceTimeBy(300); org.robolectric.shadows.ShadowLooper.idleMainLooper() }; top("silme-onayi")
+        rule.onNodeWithText("Dosya silinsin mi?").assertExists()
+    }
     @Test fun `kitaplik`() = show("kitaplik-acik", ThemeMode.LIGHT) { Downloads(1) }
     @Test @Config(qualifiers = "w400dp-h2300dp-xhdpi") fun `ayarlar`() = show("ayarlar-koyu") {
         SettingsScreen(NovaSettings(), {}, storage, {}, {}, {}, {}, "1.0.0", true, UpdateState.Available(UpdateInfo(2, "1.1.0", "Daha hızlı analiz.", "a.apk", 90_000_000, "")), {}, {}, {}, "2025.11.12", false, {}, null, {})

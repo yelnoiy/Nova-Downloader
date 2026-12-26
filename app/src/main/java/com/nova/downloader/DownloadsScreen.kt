@@ -251,7 +251,7 @@ private fun DoneCard(d: DownloadEntity, onOpen: () -> Unit, onMore: () -> Unit, 
     }
     Row(Modifier.padding(start = 14.dp, top = 6.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
-            Text(d.fileName, style = MaterialTheme.typography.titleSmall, color = nova.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(d.fileName, style = MaterialTheme.typography.titleSmall, color = nova.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Text(listOfNotNull(Format.bytes(d.totalBytes), d.quality).joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = nova.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         IconBtn(NovaIcons.More, "Seçenekler", onMore, tint = nova.muted)

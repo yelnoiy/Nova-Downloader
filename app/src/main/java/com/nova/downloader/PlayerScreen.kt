@@ -1,5 +1,7 @@
 package com.nova.downloader
 
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.shape.CircleShape
 import android.net.Uri
 import androidx.annotation.OptIn
 import androidx.compose.foundation.background
@@ -73,7 +75,7 @@ fun PlayerScreen(r: PlayerRequest, onClose: () -> Unit) {
 }
 
 @Composable
-private fun TopBar(title: String, onClose: () -> Unit) = Row(Modifier.fillMaxWidth().background(Color.Black.copy(alpha = .45f)).statusBarsPadding().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
+private fun TopBar(title: String, onClose: () -> Unit) = Row(Modifier.statusBarsPadding().padding(12.dp).clip(CircleShape).background(Ink.copy(alpha = .72f)).padding(start = 4.dp, end = 20.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
     IconBtn(NovaIcons.Back, "Geri", onClose, tint = Color.White)
     Text(title, style = MaterialTheme.typography.titleSmall, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
 }
