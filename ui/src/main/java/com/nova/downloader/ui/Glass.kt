@@ -78,7 +78,7 @@ fun Modifier.ambient(): Modifier {
 fun Modifier.glassCard(shape: Shape, color: Color = nova.surface): Modifier {
     if (!LocalGlass.current) return clip(shape).background(color)
     val dark = nova.dark
-    return clip(shape).background(color.copy(alpha = color.alpha * if (dark) .66f else .7f)).glassRim(shape, if (dark) .22f else .95f, if (dark) .05f else .3f)
+    return clip(shape).background(color.copy(alpha = color.alpha * if (dark) .66f else .84f)).glassRim(shape, if (dark) .22f else .95f, if (dark) .05f else .3f)
 }
 
 /** Üstten gelen ışık: sol üstte parlak, sağ altta hafif yansımalı kenar ve üstte ince parlama. */

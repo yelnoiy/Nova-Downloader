@@ -13,6 +13,7 @@ import android.widget.Toast
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.background
 import androidx.compose.foundation.lazy.grid.*
 import androidx.compose.foundation.shape.CircleShape
@@ -181,7 +182,7 @@ fun DownloadsScreen(
     }
     sheet?.let { d ->
         ModalBottomSheet({ sheet = null }, containerColor = nova.surface) {
-            Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(d.fileName, style = MaterialTheme.typography.titleMedium, color = nova.text)
                 listOf("Boyut" to Format.bytes(d.totalBytes), "Kaynak" to d.platform, "Kalite" to d.quality.orEmpty(), "Klasör" to (chosenFolder(d.fileUri)?.let { Uri.decode(it.lastPathSegment.orEmpty()).substringAfter(':') } ?: d.folder), "Tarih" to d.finishedAt?.let { DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT, Locale("tr")).format(Date(it)) }.orEmpty(), "SHA-256" to d.sha256.orEmpty())
                     .filter { it.second.isNotBlank() }.forEach { (k, v) -> Row { Text(k, Modifier.width(84.dp), style = MaterialTheme.typography.bodyMedium, color = nova.muted); Text(v, style = MaterialTheme.typography.bodyMedium, color = nova.text) } }
