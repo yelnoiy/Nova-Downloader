@@ -41,7 +41,7 @@ class GlassTest {
             val b = rememberBackdrop()
             Box(Modifier.fillMaxSize()) {
                 Column(Modifier.fillMaxSize().backdropSource(b, true).ambient().padding(12.dp), Arrangement.spacedBy(10.dp)) {
-                    repeat(9) { i -> Row(Modifier.fillMaxWidth().height(44.dp).background(listOf(NarLight, Pistachio, Color(0xFF8FD6E6), Color(0xFFF8CB5F))[i % 4], RoundedCornerShape(12.dp)).padding(8.dp)) { Text("Satır $i kırılma denemesi", color = Ink, fontSize = 18.sp) } }
+                    repeat(9) { i -> Row(Modifier.fillMaxWidth().height(44.dp).background(listOf(NarLight, Color(0xFFCBEE85), Color(0xFF8FD6E6), Color(0xFFF8CB5F))[i % 4], RoundedCornerShape(12.dp)).padding(8.dp)) { Text("Satır $i kırılma denemesi", color = Ink, fontSize = 18.sp) } }
                 }
                 Box(Modifier.align(Alignment.Center).padding(12.dp).fillMaxWidth().height(110.dp).liquidGlass(b, CardShape, 26.dp), Alignment.Center) { Text("Kart", color = nova.text) }
                 Box(Modifier.align(Alignment.BottomCenter).padding(12.dp).fillMaxWidth().height(70.dp).liquidGlass(b, CircleShape, 35.dp), Alignment.Center) { Text("Çubuk", color = nova.text) }

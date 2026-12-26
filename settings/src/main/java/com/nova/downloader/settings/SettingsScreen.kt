@@ -12,6 +12,9 @@ import com.nova.downloader.ui.IconBtn
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.material3.Icon
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.border
 import android.os.StatFs
 import android.os.Environment
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -97,7 +100,7 @@ class SettingsViewModel @Inject constructor(
 }
 
 @Composable
-fun SettingsRoute(vm: SettingsViewModel = hiltViewModel()) {
+fun SettingsRoute(onTile: (android.content.Context) -> Unit, onWidget: (android.content.Context) -> Unit, vm: SettingsViewModel = hiltViewModel()) {
     val s by vm.settings.collectAsStateWithLifecycle()
     val update by vm.update.collectAsStateWithLifecycle()
     val message by vm.message.collectAsStateWithLifecycle()
@@ -108,7 +111,7 @@ fun SettingsRoute(vm: SettingsViewModel = hiltViewModel()) {
     val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { vm.folder(it, true) }
     s?.let {
         SettingsScreen(it, vm::set, readStorage(), { picker.launch(null) }, vm::clearHistory, vm::clean, vm::signOut, vm.config.versionName, vm.updatesEnabled, update, vm::checkUpdate, vm::download,
-            { f -> context.startActivity(vm.installIntent(f)) }, engine, busy, vm::updateEngine, message, { vm.message.value = null }) { imagePicker.launch(null) }
+            { f -> context.startActivity(vm.installIntent(f)) }, engine, busy, vm::updateEngine, message, { vm.message.value = null }, { imagePicker.launch(null) }, { onTile(context) }, { onWidget(context) })
     }
 }
 
@@ -116,7 +119,7 @@ fun SettingsRoute(vm: SettingsViewModel = hiltViewModel()) {
 fun SettingsScreen(
     s: NovaSettings, set: ((NovaSettings) -> NovaSettings) -> Unit, storage: Storage, onFolder: () -> Unit, onClearHistory: () -> Unit, onClean: () -> Unit, onSignOut: () -> Unit,
     version: String, updatesEnabled: Boolean, update: UpdateState, onCheck: () -> Unit, onDownload: () -> Unit, onInstall: (java.io.File) -> Unit,
-    engine: String, engineBusy: Boolean, onEngine: () -> Unit, message: String?, onMessageSeen: () -> Unit, onImageFolder: () -> Unit = {}
+    engine: String, engineBusy: Boolean, onEngine: () -> Unit, message: String?, onMessageSeen: () -> Unit, onImageFolder: () -> Unit = {}, onTile: () -> Unit = {}, onWidget: () -> Unit = {}
 ) {
     var ask by rememberSaveable { mutableStateOf<String?>(null) }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 16.dp + com.nova.downloader.ui.LocalBottomSpace.current), verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -135,7 +138,19 @@ fun SettingsScreen(
                 Label("Paylaşınca inecek kalite", null)
                 Choices(com.nova.downloader.core.BulkQuality.entries.map { it to it.label }, s.quickQuality) { v -> set { it.copy(quickQuality = v) } }
                 Text("Başka uygulamada Paylaş'a, ardından \"Zembil ile hemen indir\"e basınca sorulmadan bu kalite iner.", style = MaterialTheme.typography.bodySmall, color = nova.muted)
+                Label("Videoyla inecek altyazı", null)
+                Choices(com.nova.downloader.core.SubtitleLang.entries.map { it to it.label }, s.subtitle) { v -> set { it.copy(subtitle = v) } }
+                Text("Videoda bu dil varsa altyazı dosyası da iner. Kendi altyazısı yoksa sitenin otomatik altyazısı alınır.", style = MaterialTheme.typography.bodySmall, color = nova.muted)
                 SwitchRow("Bitince bildir", null, s.notifyDone) { v -> set { it.copy(notifyDone = v) } }
+            }
+        }
+        item {
+            Group("Kısayollar", NovaIcons.Paste, nova.audio) {
+                Text("Bağlantıyı kopyala, düğmeye bas: Zembil açılmadan iner.", style = MaterialTheme.typography.bodyMedium, color = nova.muted)
+                GhostButton("Bildirim paneline ekle", onTile, Modifier.fillMaxWidth(), NovaIcons.Download)
+                Text("Kendiliğinden eklenmezse: ekranın üstünden denetim merkezini aç, düzenle simgesine bas ve Zembil'i düğmelerin arasına ekle.", style = MaterialTheme.typography.bodySmall, color = nova.muted)
+                GhostButton("Ana ekrana widget ekle", onWidget, Modifier.fillMaxWidth(), NovaIcons.Home)
+                Text("Kendiliğinden eklenmezse: ana ekranda boş bir yere basılı tut, Widget'lar bölümünden Zembil'i seç.", style = MaterialTheme.typography.bodySmall, color = nova.muted)
             }
         }
         item {
@@ -160,6 +175,8 @@ fun SettingsScreen(
             Group("Görünüm ve gizlilik", NovaIcons.Star, nova.audio) {
                 Label("Tema", null)
                 Choices(listOf(ThemeMode.DARK to "Koyu", ThemeMode.LIGHT to "Açık", ThemeMode.SYSTEM to "Sistem"), s.theme) { v -> set { it.copy(theme = v) } }
+                Label("Renk", s.accent.label)
+                AccentChoices(s.accent) { v -> set { it.copy(accent = v) } }
                 SwitchRow("Cam efekti", "Çubuklar arkalarındaki içeriği bükerek gösterir. Telefon yavaşlarsa ya da yazılar zor okunursa kapat.", s.glass) { v -> set { it.copy(glass = v) } }
                 SwitchRow("İndirme geçmişini tut", "Kapatırsan yeni inenler Kitaplığa ve ana sayfaya eklenmez. Dosyalar telefonda kalır.", s.keepHistory) { v -> set { it.copy(keepHistory = v) } }
                 SwitchRow("Panodaki bağlantıyı öner", "Uygulama açıkken kopyaladığın bağlantı ana ekranda önerilir.", s.clipboardWatch) { v -> set { it.copy(clipboardWatch = v) } }
@@ -259,6 +276,22 @@ private fun Stepper(title: String, value: Int, range: IntRange, onChange: (Int) 
 @Composable
 private fun <T> Choices(options: List<Pair<T, String>>, selected: T, onSelect: (T) -> Unit) = FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
     options.forEach { (v, t) -> Pill(t, v == selected, { onSelect(v) }) }
+}
+
+/** Her renk ana sayfadaki panosu ve düğmesiyle gösterilir. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun AccentChoices(selected: Accent, onSelect: (Accent) -> Unit) {
+    val context = LocalContext.current; val dark = nova.dark
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Accent.entries.filter { it != Accent.WALLPAPER || wallpaperColors }.forEach { a ->
+            val c = remember(a, dark) { novaColors(a, dark, context) }
+            Box(Modifier.size(52.dp).clip(CircleShape).then(if (a == selected) Modifier.border(3.dp, nova.text, CircleShape).padding(6.dp) else Modifier.padding(3.dp)).clip(CircleShape)
+                .background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(c.heroLight, c.heroDeep))).selectable(a == selected, role = androidx.compose.ui.semantics.Role.RadioButton) { onSelect(a) }.semantics { contentDescription = a.label }, Alignment.Center) {
+                if (a == Accent.WALLPAPER) Icon(NovaIcons.Image, null, Modifier.size(20.dp), tint = c.spark) else Box(Modifier.size(17.dp).clip(CircleShape).background(c.spark))
+            }
+        }
+    }
 }
 
 @Composable

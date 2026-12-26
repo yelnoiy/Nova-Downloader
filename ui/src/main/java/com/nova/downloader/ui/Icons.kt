@@ -25,6 +25,7 @@ object NovaIcons {
     }
     val Basket by line("M3 10 H21 L18.5 20 H5.5 Z", "M7 10 L12 4 L17 10", "M9.5 13.5 V16.5", "M14.5 13.5 V16.5")
     val Lock by line("M6 10.5 H18 V20 H6 Z", "M8.5 10.5 V7.5 A3.5 3.5 0 0 1 15.5 7.5 V10.5", "M12 14 V16.5")
+    val Cut by line("M8 8 L19 18", "M8 16 L19 6", "M6 4 A2.5 2.5 0 1 0 6 9 A2.5 2.5 0 1 0 6 4", "M6 15 A2.5 2.5 0 1 0 6 20 A2.5 2.5 0 1 0 6 15")
     val Minus by line("M6 12 H18")
     val Plus by line("M6 12 H18", "M12 6 V18")
     val Home by line("M4 11 L12 4 L20 11 V19 A1 1 0 0 1 19 20 H5 A1 1 0 0 1 4 19 Z", "M10 20 V14 H14 V20")

@@ -17,6 +17,7 @@ import com.nova.downloader.core.Playlists
 import com.nova.downloader.core.SettingsRepository
 import com.nova.downloader.core.Urls
 import com.nova.downloader.engine.Notices
+import com.nova.downloader.ui.Clipboard
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
 import dagger.hilt.android.AndroidEntryPoint
@@ -31,26 +32,45 @@ internal fun ComponentActivity.openPlaylist(urls: List<String>): Boolean {
     finish(); return true
 }
 
-/** Paylaş menüsündeki "Zembil ile hemen indir": uygulamayı açmadan, ayardaki kaliteyle indirmeye başlar. */
-@AndroidEntryPoint
-class QuickDownloadActivity : ComponentActivity() {
+/** Uygulamayı açmadan, ayardaki kaliteyle indirmeye başlayan görünmez pencereler. */
+abstract class InstantActivity : ComponentActivity() {
     @Inject lateinit var bulk: BulkList
     @Inject lateinit var settings: SettingsRepository
 
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-        val text = intent.getStringExtra(Intent.EXTRA_TEXT)
+    protected fun start(text: String?, missing: String) {
         val urls = Urls.extractAll(text)
         if (openPlaylist(urls)) return
         lifecycleScope.launch {
             val quality = settings.settings.first().quickQuality
-            val message = if (urls.isEmpty()) "Paylaşılan metinde bağlantı yok." else if (!bulk.quick(urls, quality)) "Zembil: toplu liste dolu, önce listeyi boşalt" else {
+            val message = if (urls.isEmpty()) missing else if (!bulk.quick(urls, quality)) "Zembil: toplu liste dolu, önce listeyi boşalt" else {
                 QuickWorker.start(applicationContext)
                 "Zembil indiriyor: ${quality.label}"
             }
-            Toast.makeText(applicationContext, message, Toast.LENGTH_SHORT).show()
+            Toast.makeText(applicationContext, message, Toast.LENGTH_LONG).show()
             finish()
         }
+    }
+}
+
+/** Paylaş menüsündeki "Zembil ile hemen indir". */
+@AndroidEntryPoint
+class QuickDownloadActivity : InstantActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        start(intent.getStringExtra(Intent.EXTRA_TEXT), "Paylaşılan metinde bağlantı yok.")
+    }
+}
+
+/** Bildirim panelindeki düğme ve widget: kopyalanmış bağlantıyı indirir. */
+@AndroidEntryPoint
+class PasteActivity : InstantActivity() {
+    private var read = false
+    // Android panoyu yalnızca odaktaki pencereye verir; onCreate sırasında pano boş görünür.
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (!hasFocus || read) return
+        read = true
+        start(Clipboard.text(this), "Panoda bağlantı yok. Önce indireceğin bağlantıyı kopyala.")
     }
 }
 

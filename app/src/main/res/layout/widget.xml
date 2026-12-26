@@ -1,0 +1,16 @@
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@+id/kok" android:layout_width="match_parent" android:layout_height="match_parent">
+    <ImageView android:id="@+id/zemin" android:layout_width="match_parent" android:layout_height="match_parent" android:scaleType="fitXY" android:src="@drawable/widget_zemin" android:importantForAccessibility="no" />
+    <LinearLayout android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical" android:gravity="center_vertical" android:padding="12dp">
+        <LinearLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:orientation="horizontal" android:gravity="center_vertical" android:paddingStart="4dp" android:paddingEnd="4dp">
+            <ImageView android:id="@+id/logo" android:layout_width="28dp" android:layout_height="28dp" android:src="@drawable/ic_nova_notice" android:importantForAccessibility="no" />
+            <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:layout_marginStart="12dp" android:orientation="vertical">
+                <TextView android:id="@+id/durum" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="@string/widget_bos" android:textColor="#FFF1EA" android:textSize="14sp" android:maxLines="2" android:ellipsize="end" />
+                <ProgressBar android:id="@+id/ilerleme" style="@android:style/Widget.Material.ProgressBar.Horizontal" android:layout_width="match_parent" android:layout_height="7dp" android:layout_marginTop="7dp" android:progressDrawable="@drawable/widget_ilerleme" android:visibility="gone" />
+            </LinearLayout>
+        </LinearLayout>
+        <FrameLayout android:id="@+id/dugme" android:layout_width="match_parent" android:layout_height="48dp" android:layout_marginTop="6dp">
+            <ImageView android:id="@+id/dugme_zemin" android:layout_width="match_parent" android:layout_height="match_parent" android:scaleType="fitXY" android:src="@drawable/widget_dugme" android:importantForAccessibility="no" />
+            <TextView android:layout_width="match_parent" android:layout_height="match_parent" android:gravity="center" android:text="@string/kisayol" android:textColor="#1D0D14" android:textSize="15sp" android:textStyle="bold" />
+        </FrameLayout>
+    </LinearLayout>
+</FrameLayout>

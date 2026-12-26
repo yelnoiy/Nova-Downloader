@@ -128,6 +128,21 @@ class BulkTest {
         val l = send("https://www.youtube.com/playlist?list=PLabc123"); assertEquals(MainActivity::class.java.name, Shadows.shadowOf(l).nextStartedActivity.component!!.className)
     }
 
+    @Test fun `panodaki baglanti odak gelince iner`() {
+        val app = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.app.Application>()
+        val board = app.getSystemService(android.content.ClipboardManager::class.java)
+        androidx.work.testing.WorkManagerTestInitHelper.initializeTestWorkManager(app)
+        fun paste(t: String?) {
+            board.setPrimaryClip(android.content.ClipData.newPlainText("", t ?: "düz yazı"))
+            val c = Robolectric.buildActivity(PasteActivity::class.java).create().start().resume(); assertFalse(c.get().isFinishing); c.visible().windowFocusChanged(true)
+            val end = System.currentTimeMillis() + 10_000
+            while (!c.get().isFinishing && System.currentTimeMillis() < end) { Shadows.shadowOf(android.os.Looper.getMainLooper()).idle(); Thread.sleep(20) }
+            assertTrue(c.get().isFinishing)
+        }
+        paste(null); assertTrue(ShadowToast.getTextOfLatestToast().startsWith("Panoda bağlantı yok"))
+        paste("https://127.0.0.1:1/p/pano"); assertEquals("Zembil indiriyor: En iyi", ShadowToast.getTextOfLatestToast())
+    }
+
     @Test fun `listeden secilenler kendi adresleriyle siralanir`() {
         val p = listOf(3, 11).map { com.nova.downloader.adapters.PlaylistItem(it, "https://www.youtube.com/watch?v=v$it", "Ders $it", "Hoca", 60, null) }
         val e = playlistEntities(p, BulkQuality.P720, true, NovaSettings())

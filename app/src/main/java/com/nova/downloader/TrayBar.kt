@@ -27,11 +27,11 @@ import com.nova.downloader.ui.*
 import kotlinx.coroutines.delay
 
 fun Tray.text(): String = when {
-    !finished -> if (total == 1) "İniyor" else "${done + failed}/$total iniyor"
-    failed == 0 -> if (total == 1) "İndirildi" else "$done dosya indirildi"
-    done == 0 -> if (total == 1) "İndirilemedi" else "$failed dosya indirilemedi"
-    else -> "$done indirildi, $failed indirilemedi"
-}
+    !finished -> (if (total == 1) "" else "${done + failed}/$total ") + (if (convert) "dönüştürülüyor" else "iniyor")
+    failed == 0 -> if (total == 1) (if (convert) "Hazır" else "İndirildi") else "$done dosya ${if (convert) "hazır" else "indirildi"}"
+    done == 0 -> (if (total == 1) "" else "$failed dosya ") + if (convert) "dönüştürülemedi" else "indirilemedi"
+    else -> if (convert) "$done hazır, $failed dönüştürülemedi" else "$done indirildi, $failed indirilemedi"
+}.replaceFirstChar { if (it == 'i') "İ" else it.uppercase() }
 
 /** Hangi ekranda olunursa olunsun son indirmelerin durumunu gösterir; bitince kendiliğinden kapanır. */
 @Composable

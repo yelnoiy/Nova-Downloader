@@ -36,12 +36,25 @@ import androidx.lifecycle.viewModelScope
 import com.nova.downloader.analyzer.AnalysisSession
 import com.nova.downloader.analyzer.AnalysisState
 import com.nova.downloader.core.*
+import com.nova.downloader.engine.Clip
 import com.nova.downloader.engine.DownloadManager
 import com.nova.downloader.engine.Requests
 import com.nova.downloader.engine.VideoChoice
 import com.nova.downloader.ui.*
 import dagger.hilt.android.lifecycle.HiltViewModel
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.TextFieldValue
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
@@ -49,6 +62,7 @@ import javax.inject.Inject
 class VideoViewModel @Inject constructor(private val session: AnalysisSession, private val manager: DownloadManager, private val settings: SettingsRepository) : ViewModel() {
     val state = session.state(Section.VIDEO)
     val platforms = session.platforms.filter { it.section == Section.VIDEO }
+    val language = settings.settings.map { it.subtitle }.stateIn(viewModelScope, SharingStarted.Eagerly, SubtitleLang.NONE)
     fun analyze(url: String) = session.submit(url, Section.VIDEO)
     fun images() = session.switchTo(Section.IMAGE)
     fun clear() = session.clear(Section.VIDEO)
@@ -58,16 +72,17 @@ class VideoViewModel @Inject constructor(private val session: AnalysisSession, p
 @Composable
 fun VideoRoute(onQueued: () -> Unit, onPreview: (MediaAnalysis, VideoSource) -> Unit, onLogin: (String) -> Unit, onBack: () -> Unit, onPlaylist: (String) -> Unit, vm: VideoViewModel = hiltViewModel()) {
     val state by vm.state.collectAsStateWithLifecycle()
-    VideoScreen(state, vm.platforms, { u -> Playlists.only(u)?.let(onPlaylist) ?: vm.analyze(u) }, { vm.clear(); onBack() }, { m, c -> vm.download(m, c, onQueued) }, onPreview, onLogin, vm::images, onPlaylist)
+    val language by vm.language.collectAsStateWithLifecycle()
+    VideoScreen(state, vm.platforms, { u -> Playlists.only(u)?.let(onPlaylist) ?: vm.analyze(u) }, { vm.clear(); onBack() }, { m, c -> vm.download(m, c, onQueued) }, onPreview, onLogin, vm::images, onPlaylist, language)
 }
 
 @Composable
 fun VideoScreen(
     state: AnalysisState, platforms: List<PlatformAdapter>, onAnalyze: (String) -> Unit, onClear: () -> Unit,
-    onDownload: (MediaAnalysis, VideoChoice) -> Unit, onPreview: (MediaAnalysis, VideoSource) -> Unit, onLogin: (String) -> Unit, onImages: () -> Unit = {}, onPlaylist: (String) -> Unit = {}
+    onDownload: (MediaAnalysis, VideoChoice) -> Unit, onPreview: (MediaAnalysis, VideoSource) -> Unit, onLogin: (String) -> Unit, onImages: () -> Unit = {}, onPlaylist: (String) -> Unit = {}, language: SubtitleLang = SubtitleLang.NONE
 ) {
     val media = (state as? AnalysisState.Ready)?.media
-    if (media != null) VideoResult(media, onClear, onDownload, onPreview, onImages, onPlaylist) else {
+    if (media != null) VideoResult(media, onClear, onDownload, onPreview, onImages, onPlaylist, language) else {
         var url by rememberSaveable { mutableStateOf("") }
         val context = LocalContext.current
         val loading = state is AnalysisState.Loading
@@ -89,7 +104,7 @@ fun VideoScreen(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun VideoResult(media: MediaAnalysis, onClear: () -> Unit, onDownload: (MediaAnalysis, VideoChoice) -> Unit, onPreview: (MediaAnalysis, VideoSource) -> Unit, onImages: () -> Unit, onPlaylist: (String) -> Unit) {
+private fun VideoResult(media: MediaAnalysis, onClear: () -> Unit, onDownload: (MediaAnalysis, VideoChoice) -> Unit, onPreview: (MediaAnalysis, VideoSource) -> Unit, onImages: () -> Unit, onPlaylist: (String) -> Unit, language: SubtitleLang) {
     var sourceIndex by rememberSaveable(media.pageUrl) { mutableIntStateOf(0) }
     val source = media.videos[sourceIndex.coerceIn(media.videos.indices)]
     // Kaliteler okunurken yapılan seçim, liste gelince en yakın gerçek kaliteye taşınır.
@@ -99,7 +114,14 @@ private fun VideoResult(media: MediaAnalysis, onClear: () -> Unit, onDownload: (
     var audioMode by rememberSaveable(media.pageUrl, sourceIndex) { mutableStateOf(source.qualities.isEmpty()) }
     var container by rememberSaveable { mutableStateOf(Container.MP4) }
     var audio by rememberSaveable { mutableStateOf(AudioFormat.MP3) }
-    var subs by rememberSaveable(media.pageUrl, sourceIndex) { mutableStateOf(emptyList<String>()) }
+    // Ayardaki dil bu videoda varsa seçili gelir; önce videonun kendi altyazısı.
+    val preset = source.subtitles.filter { language.matches(it.lang) }.minByOrNull { (if (it.automatic) 10 else 0) + if (it.lang == language.code) 0 else 1 }?.lang
+    var subs by rememberSaveable(media.pageUrl, sourceIndex, media.pending, language) { mutableStateOf(listOfNotNull(preset)) }
+    var cut by rememberSaveable(media.pageUrl) { mutableStateOf(false) }
+    var from by rememberSaveable(media.pageUrl) { mutableStateOf("") }
+    var to by rememberSaveable(media.pageUrl) { mutableStateOf("") }
+    val clip = if (cut) Clip(seconds(from) ?: 0, seconds(to)) else null
+    val wrong = clip?.let { c -> when { c.start == 0L && c.end == null -> "Başlangıç ya da bitiş süresi yaz."; c.end != null && c.end!! <= c.start -> "Bitiş, başlangıçtan sonra olmalı."; media.durationSec != null && c.start >= media.durationSec!! -> "Video ${Format.duration(media.durationSec!!)} sürüyor."; else -> null } }
     var subFormat by rememberSaveable { mutableStateOf(SubtitleFormat.SRT) }
     var movie by rememberSaveable(media.pageUrl) { mutableStateOf(media.kind == MediaKind.MOVIE) }
     val picked = source.qualities.getOrNull(quality)
@@ -162,16 +184,39 @@ private fun VideoResult(media: MediaAnalysis, onClear: () -> Unit, onDownload: (
                     }
                 }
             }
+            if (!source.live) item {
+                Column(Modifier.animateContentSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SwitchRow("Yalnızca bir bölümünü indir", "Uzun videonun istediğin kısmını alırsın.", cut) { cut = it }
+                    if (cut) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) { TimeField("Başlangıç", from, "0:00", Modifier.weight(1f)) { from = it }; TimeField("Bitiş", to, media.durationSec?.let(Format::duration) ?: "Sonu", Modifier.weight(1f)) { to = it } }
+                        Text(wrong ?: "Yalnızca rakam yaz: 1230, 12:30 olur. Görüntü bozulmasın diye bölüm birkaç saniye erken başlayabilir.", style = MaterialTheme.typography.bodySmall, color = if (wrong != null) nova.warn else nova.muted)
+                    }
+                }
+            }
         }
         val webm = container.takeIf { it != Container.WEBM || source.hasWebm } ?: Container.MP4
         Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().bottomFade().padding(bottom = LocalBottomSpace.current).padding(horizontal = 16.dp, vertical = 10.dp)) {
-            val size = picked?.sizeBytes?.takeIf { !audioMode }?.let { " · ${if (picked.sizeIsEstimate) "≈" else ""}${Format.bytes(it)}" }.orEmpty()
-            PrimaryButton(if (audioMode) "${audio.name} olarak indir" else if (picked?.upTo == true) "İndir · ${picked.label}" else "${picked?.label ?: ""} indir$size".trim(), {
+            val size = picked?.sizeBytes?.takeIf { !audioMode && clip == null }?.let { " · ${if (picked.sizeIsEstimate) "≈" else ""}${Format.bytes(it)}" }.orEmpty()
+            PrimaryButton(if (clip != null) "Bölümü indir" else if (audioMode) "${audio.name} olarak indir" else if (picked?.upTo == true) "İndir · ${picked.label}" else "${picked?.label ?: ""} indir$size".trim(), {
                 val auto = source.subtitles.any { it.automatic && it.lang in subs && source.subtitles.none { s -> !s.automatic && s.lang == it.lang } }
-                onDownload(media, VideoChoice(source, picked, webm, audio.takeIf { audioMode }, subs, auto, subFormat, movie && !audioMode))
-            }, Modifier.fillMaxWidth(), NovaIcons.Download, enabled = !source.live)
+                onDownload(media, VideoChoice(source, picked, webm, audio.takeIf { audioMode }, subs, auto, subFormat, movie && !audioMode, wish = preset == null, clip = clip))
+            }, Modifier.fillMaxWidth(), NovaIcons.Download, enabled = !source.live && wrong == null)
         }
     }
+}
+
+/** "1230" → 750 saniye. */
+internal fun seconds(digits: String): Long? = digits.toLongOrNull()?.let { it / 10_000 * 3600 + it / 100 % 100 * 60 + it % 100 }
+private fun clock(digits: String) = digits.toLongOrNull()?.toString().orEmpty().let { d -> if (d.isEmpty()) "" else d.padStart(3, '0').let { if (it.length > 4) "${it.dropLast(4)}:${it.takeLast(4).take(2)}:${it.takeLast(2)}" else "${it.dropLast(2)}:${it.takeLast(2)}" } }
+
+/** Rakamlar yazıldıkça süreye dönüşür; rakam klavyesinde iki nokta aranmaz. */
+@Composable
+private fun TimeField(title: String, digits: String, hint: String, modifier: Modifier, onChange: (String) -> Unit) = Column(modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Text(title, style = MaterialTheme.typography.titleSmall, color = nova.text)
+    val shown = clock(digits)
+    BasicTextField(TextFieldValue(shown, TextRange(shown.length)), { v -> onChange(v.text.filter(Char::isDigit).trimStart('0').take(6)) }, Modifier.fillMaxWidth().clip(ControlShape).background(nova.raised).padding(horizontal = 16.dp, vertical = 15.dp).semantics { contentDescription = title },
+        textStyle = MaterialTheme.typography.titleMedium.copy(color = nova.text), cursorBrush = SolidColor(nova.accentText), singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
+        decorationBox = { inner -> Box { if (shown.isEmpty()) Text(hint, style = MaterialTheme.typography.titleMedium, color = nova.muted); inner() } })
 }
 
 @Composable

@@ -110,7 +110,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             val settings by vm.settings.collectAsStateWithLifecycle()
             settings?.let { s ->
-                NovaTheme(s.theme, s.glass) {
+                NovaTheme(s.theme, s.glass, s.accent) {
                     val dark = nova.dark; val bar = android.graphics.Color.TRANSPARENT
                     LaunchedEffect(dark) { val style = if (dark) SystemBarStyle.dark(android.graphics.Color.TRANSPARENT) else SystemBarStyle.light(bar, bar); enableEdgeToEdge(style, style) }
                     NovaRoot(vm)
@@ -224,7 +224,7 @@ private fun NovaRoot(vm: MainViewModel) {
                             composable("gorsel") { ImageRoute(queued, { m, i -> view(ViewerRequest(m.images.map { ViewItem(it.url, it.thumbUrl, it.headers) }, i)) }, browse, { nav.popBackStack() }) }
                             composable("indirmeler") { DownloadsRoute({ nav.navigate("kilitli") { launchSingleTop = true } }, play, view) }
                             composable("kilitli") { VaultRoute({ nav.popBackStack() }, play, view) }
-                            composable("ayarlar") { SettingsRoute() }
+                            composable("ayarlar") { SettingsRoute(Shortcuts::tile, Shortcuts::widget) }
                             composable("tarayici") { BrowserScreen(Showing.browserUrl, { nav.popBackStack() }, { nav.tab("ana") }) }
                             composable("oynatici") { Showing.player?.let { PlayerScreen(it) { nav.popBackStack() } } }
                             composable("gorsel-ac") { Showing.viewer?.let { ViewerScreen(it) { nav.popBackStack() } } }

@@ -56,6 +56,7 @@ class NovaApp : Application(), Configuration.Provider, ImageLoaderFactory {
     @Inject lateinit var manager: DownloadManager
     @Inject lateinit var launcher: WorkLauncher
     @Inject lateinit var yt: YtDlp
+    @Inject lateinit var widgets: WidgetFeed
 
     override val workManagerConfiguration get() = Configuration.Builder().setWorkerFactory(workers).build()
 
@@ -67,7 +68,9 @@ class NovaApp : Application(), Configuration.Provider, ImageLoaderFactory {
         // 2.0.9'da kaldırılan fotoğraf baloncuğundan kalanlar.
         getSystemService(android.app.NotificationManager::class.java).deleteNotificationChannel("toplayici")
         java.io.File(filesDir, "toplanan.json").delete()
-        CoroutineScope(SupervisorJob() + Dispatchers.Default).launch { manager.recover() }
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        scope.launch { manager.recover() }
+        widgets.watch(this, scope)
         CoroutineScope(Dispatchers.IO).launch { try { yt.prepare() } catch (_: Exception) { /* İlk kullanımda yeniden denenir ve hata orada gösterilir. */ } }
         val daily = PeriodicWorkRequestBuilder<UpkeepWorker>(1, TimeUnit.DAYS)
             .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.UNMETERED).setRequiresBatteryNotLow(true).build()).build()

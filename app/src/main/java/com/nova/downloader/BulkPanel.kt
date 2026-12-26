@@ -39,7 +39,7 @@ fun BulkHandle(open: Boolean, count: Int, onClick: () -> Unit) {
         .clickable(role = Role.Button, onClick = onClick).padding(horizontal = 18.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
         Icon(NovaIcons.Link, null, Modifier.size(20.dp), Cream)
         Text("Toplu link", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, color = Cream)
-        if (count > 0) Text("$count", Modifier.clip(CircleShape).background(Pistachio).padding(horizontal = 10.dp, vertical = 2.dp), style = MaterialTheme.typography.titleSmall, color = Ink)
+        if (count > 0) Text("$count", Modifier.clip(CircleShape).background(nova.spark).padding(horizontal = 10.dp, vertical = 2.dp), style = MaterialTheme.typography.titleSmall, color = Ink)
         Icon(NovaIcons.Chevron, null, Modifier.size(20.dp).rotate(turn), Cream)
     }
 }
@@ -87,7 +87,7 @@ fun BulkPanel(items: List<BulkItem>, onAdd: suspend (List<String>) -> Int, onRem
 
 @Composable
 private fun HeroPill(text: String, selected: Boolean, modifier: Modifier, onClick: () -> Unit) = Box(
-    modifier.heightIn(min = 44.dp).clip(CircleShape).background(if (selected) Pistachio else Cream.copy(alpha = .12f)).selectable(selected, role = Role.RadioButton, onClick = onClick).padding(horizontal = 4.dp), Alignment.Center
+    modifier.heightIn(min = 44.dp).clip(CircleShape).background(if (selected) nova.spark else Cream.copy(alpha = .12f)).selectable(selected, role = Role.RadioButton, onClick = onClick).padding(horizontal = 4.dp), Alignment.Center
 ) { Text(text, style = MaterialTheme.typography.titleSmall, color = if (selected) Ink else Cream, maxLines = 1) }
 
 @Composable

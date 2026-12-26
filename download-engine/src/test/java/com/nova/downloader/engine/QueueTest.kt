@@ -229,6 +229,7 @@ class QueueTest {
         withTimeout(5000) { while (manager.live.value.values.none { it.ratio && it.fraction == .5f }) delay(10) }
         // Dönüştürme sürerken indirme beklemez ve süren dönüştürmeyi kuyruğa geri atmaz.
         assertFalse(manager.runQueue()); assertEquals(DownloadStatus.DONE, dao.get(3)!!.status); assertEquals(DownloadStatus.RUNNING, dao.get(1)!!.status)
+        manager.pauseAll(); assertEquals(DownloadStatus.RUNNING, dao.get(1)!!.status)
         gate.complete(Unit); withTimeout(5000) { side.join() }
         assertEquals(1, most); assertEquals("Ders.mp3", dao.get(1)!!.fileName); assertEquals(MediaKind.AUDIO, dao.get(1)!!.kind)
         assertFalse(WorkDirs(tmp.root).of(1).exists())

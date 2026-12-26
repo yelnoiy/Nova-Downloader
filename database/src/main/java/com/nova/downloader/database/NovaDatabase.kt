@@ -62,6 +62,7 @@ interface DownloadDao {
 
     @Query("UPDATE downloads SET status = :status, error = NULL, errorKind = NULL WHERE id = :id") suspend fun setStatus(id: Long, status: DownloadStatus)
     @Query("UPDATE downloads SET status = :to WHERE status IN (:from)") suspend fun moveAll(from: List<DownloadStatus>, to: DownloadStatus)
+    @Query("UPDATE downloads SET status = 'PAUSED' WHERE status IN ('QUEUED','RUNNING','PROCESSING') AND transport != 'CONVERT'") suspend fun pauseDownloads()
     @Query("UPDATE downloads SET status = :to WHERE status IN ('RUNNING','PROCESSING') AND (transport = 'CONVERT') = :convert") suspend fun moveRunning(to: DownloadStatus, convert: Boolean)
     @Query("UPDATE downloads SET doneBytes = :done, totalBytes = :total WHERE id = :id") suspend fun setProgress(id: Long, done: Long, total: Long)
     @Query("UPDATE downloads SET status = 'FAILED', error = :error, errorKind = :kind WHERE id = :id") suspend fun fail(id: Long, error: String, kind: String)

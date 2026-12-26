@@ -206,13 +206,13 @@ fun HomeScreen(
 /** Nar panosu: başlık, ipte sallanan zembil ve bağlantı alanı. */
 @Composable
 private fun Hero(busy: Boolean, speed: Long, title: String, fruits: Int, content: @Composable ColumnScope.() -> Unit) = Box(
-    Modifier.fillMaxWidth().clip(RoundedCornerShape(34.dp)).background(Brush.verticalGradient(listOf(NarLight, NarDeep))).then(if (LocalGlass.current) Modifier.glassRim(RoundedCornerShape(34.dp), .5f, .16f) else Modifier)
+    Modifier.fillMaxWidth().clip(RoundedCornerShape(34.dp)).background(Brush.verticalGradient(listOf(nova.heroLight, nova.heroDeep))).then(if (LocalGlass.current) Modifier.glassRim(RoundedCornerShape(34.dp), .5f, .16f) else Modifier)
 ) {
     HeroBasket(busy, fruits, Modifier.align(Alignment.TopEnd).padding(end = 18.dp).size(112.dp, 142.dp))
     Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Column(Modifier.fillMaxWidth().heightIn(min = 112.dp).padding(start = 6.dp, end = 122.dp), Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(Brand.NAME, style = MaterialTheme.typography.titleMedium, color = Pistachio)
+                Text(Brand.NAME, style = MaterialTheme.typography.titleMedium, color = nova.spark)
                 if (speed > 0) Text(Format.speed(speed), Modifier.clip(CircleShape).background(Cream.copy(alpha = .16f)).padding(horizontal = 10.dp, vertical = 3.dp), style = MaterialTheme.typography.labelMedium, color = Cream, maxLines = 1)
             }
             Text(title, style = MaterialTheme.typography.headlineMedium, color = Cream)
@@ -226,7 +226,7 @@ private fun Hero(busy: Boolean, speed: Long, title: String, fruits: Int, content
 private fun HeroBasket(swinging: Boolean, fruits: Int, modifier: Modifier) {
     val angle = if (!swinging) 0f else rememberInfiniteTransition(label = "salınım").animateFloat(-7f, 7f, infiniteRepeatable(tween(800, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "salınım").value
     val filled by animateFloatAsState(fruits.coerceAtMost(5).toFloat(), tween(450), label = "meyve")
-    val colors = listOf(nova.image, nova.video, nova.file, nova.audio, Pistachio)
+    val colors = listOf(nova.image, nova.video, nova.file, nova.audio, nova.spark)
     Canvas(modifier.graphicsLayer { rotationZ = angle; transformOrigin = TransformOrigin(.5f, 0f) }) {
         val w = size.width; val h = size.height; val rim = h * .56f; val rope = Stroke(2.5.dp.toPx(), cap = StrokeCap.Round)
         drawLine(Cream, Offset(w / 2, 0f), Offset(w / 2, h * .24f), rope.width)

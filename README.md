@@ -13,6 +13,11 @@ Adı, eskiden pencereden iple sarkıtılan hasır sepetten gelir. 2.0 öncesinde
 - **Paylaş, hemen insin:** Paylaş menüsündeki "Zembil ile hemen indir", uygulamayı açmadan ayardaki kaliteyle indirir.
 - **Oynatma listesi:** YouTube listesinin tamamı açılır (en çok 500 video), istenenler işaretlenip indirilir.
 - **Müzik bilgisi:** MP3 dosyalarına kapak, parça ve sanatçı adı yazılır.
+- **Altyazı dili:** Ayarda seçilen dil videoda varsa altyazı dosyası da kendiliğinden iner.
+- **Bölüm indirme:** Videonun yalnızca iki süre arasındaki kısmı indirilir. Görüntü yeniden işlenmediği için bölüm birkaç saniye erken başlayabilir.
+- **Dönüştürme:** Telefondaki bir video MP3'e çevrilir ya da seçilen boyuta küçültülür; asıl dosya yerinde kalır ve internet gerekmez.
+- **Kısayollar:** Bildirim paneli düğmesi ve ana ekran widget'ı, kopyalanan bağlantıyı uygulamayı açmadan indirir.
+- **Renkler:** Beş hazır renk; Android 12 ve üstünde duvar kâğıdına uyan renk.
 - **Kilitli klasör:** Seçilen dosyalar uygulamanın özel alanına taşınır, parmak izi ya da ekran kilidiyle açılır. Uygulama kaldırılırsa bu dosyalar da silinir.
 - **İndirme motoru:** Çok bağlantı, HTTP Range, kaldığı yerden devam, kuyruk, öncelik, hız sınırı, yeniden deneme.
 - **Kitaplık, oynatıcı, tarayıcı, açık/koyu tema ve tablet düzeni.**
@@ -28,6 +33,8 @@ Motor, analiz, adaptörler, güncelleyici ve ekranlar otomatik testlerden geçer
 - Sayfayı arkada açıp video arama (WebView yalnızca telefonda çalışır).
 - Başka uygulamadan paylaşınca, Zembil kapalıyken indirmenin başlaması.
 - Parmak izi penceresi.
+- Bildirim paneli düğmesinin ve widget'ın gerçek telefonda eklenmesi ve çalışması; duvar kâğıdından renk alma.
+- Dönüştürmenin telefondaki hızı ve ısınma. Dönüştürme ve bölüm indirme bilgisayardaki FFmpeg ve yt-dlp ile denendi (`NOVA_FFMPEG` ve `NOVA_KESIT` ile `ConverterTest`).
 - Android 13 ve üstünde camın kenarlarındaki bükülme ile kaydırırken bulanıklığın akıcılığı.
 - MP3 kapağının müzik uygulamalarında görünmesi (etiket, dosya üzerinde ayrı bir okuyucuyla denetlendi).
 

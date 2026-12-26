@@ -133,10 +133,11 @@ class DownloadManager @Inject constructor(
 
     suspend fun resume(id: Long) { dao.setStatus(id, DownloadStatus.QUEUED); kick() }
 
+    /** Dönüştürmeler kaldığı yerden süremediği için bundan etkilenmez. */
     suspend fun pauseAll() {
-        dao.moveAll(listOf(DownloadStatus.QUEUED, DownloadStatus.RUNNING, DownloadStatus.PROCESSING), DownloadStatus.PAUSED)
-        lanes.flatMap { it.jobs.values }.forEach { it.cancelAndJoin() }
-        _tray.value?.pending?.forEach { settle(it) }
+        dao.pauseDownloads()
+        lanes[0].jobs.values.toList().forEach { it.cancelAndJoin() }
+        _tray.value?.pending?.forEach { if (dao.get(it)?.status == DownloadStatus.PAUSED) settle(it) }
         wake()
     }
 

@@ -65,7 +65,7 @@ fun Modifier.backdropSource(b: Backdrop, on: Boolean): Modifier = onGloballyPosi
 @Composable
 fun Modifier.ambient(): Modifier {
     val c = nova; if (!LocalGlass.current) return background(c.bg)
-    val warm = NarLight.copy(alpha = if (c.dark) .42f else .24f); val cool = (if (c.dark) Pistachio else Color(0xFFF8CB5F)).copy(alpha = if (c.dark) .16f else .34f)
+    val warm = c.heroLight.copy(alpha = if (c.dark) .42f else .24f); val cool = (if (c.dark) c.spark else Color(0xFFF8CB5F)).copy(alpha = if (c.dark) .16f else .34f)
     return drawBehind {
         drawRect(c.bg)
         fun light(color: Color, x: Float, y: Float, r: Float) = drawRect(Brush.radialGradient(listOf(color, color.copy(alpha = 0f)), Offset(size.width * x, size.height * y), size.maxDimension * r))

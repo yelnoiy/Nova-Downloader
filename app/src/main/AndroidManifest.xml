@@ -26,6 +26,14 @@
                 <data android:mimeType="text/plain" />
             </intent-filter>
         </activity>
+        <activity android:name=".PasteActivity" android:exported="false" android:taskAffinity="" android:excludeFromRecents="true" android:theme="@style/Theme.Zembil.Saydam" />
+        <service android:name=".PasteTile" android:exported="true" android:label="@string/kisayol" android:icon="@drawable/ic_nova_notice" android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter><action android:name="android.service.quicksettings.action.QS_TILE" /></intent-filter>
+        </service>
+        <receiver android:name=".HomeWidget" android:exported="false" android:label="@string/widget_adi">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_bilgi" />
+        </receiver>
         <activity android:name=".AddToBulkActivity" android:exported="true" android:taskAffinity="" android:excludeFromRecents="true" android:theme="@style/Theme.Zembil.Saydam">
             <intent-filter android:label="Toplu listeye ekle">
                 <action android:name="android.intent.action.SEND" />

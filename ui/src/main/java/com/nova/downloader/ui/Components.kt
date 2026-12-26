@@ -88,7 +88,7 @@ fun PrimaryButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifi
     val pressed by source.collectIsPressedAsState()
     val down by animateFloatAsState(if (pressed) .97f else 1f, label = "basış")
     val active = enabled || loading
-    val bg = if (hero) (if (active) Pistachio else Cream.copy(alpha = .14f)) else if (active) nova.accent else nova.raised
+    val bg = if (hero) (if (active) nova.spark else Cream.copy(alpha = .14f)) else if (active) nova.accent else nova.raised
     val tint = if (hero) (if (active) Ink else Cream.copy(alpha = .75f)) else if (active) nova.onAccent else nova.muted
     Row(
         modifier.graphicsLayer { scaleX = down; scaleY = down }.heightIn(min = 56.dp).clip(CircleShape).background(bg).then(if (LocalGlass.current && active) Modifier.glassRim(CircleShape, .7f, .28f) else Modifier)

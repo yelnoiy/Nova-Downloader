@@ -122,8 +122,50 @@ class ScreensTest {
         rule.onNodeWithText("Dosyayı sil").performClick(); repeat(5) { rule.mainClock.advanceTimeBy(300); org.robolectric.shadows.ShadowLooper.idleMainLooper() }; top("silme-onayi")
         rule.onNodeWithText("Dosya silinsin mi?").assertExists()
     }
+    private fun settle() = repeat(5) { rule.mainClock.advanceTimeBy(300); org.robolectric.shadows.ShadowLooper.idleMainLooper() }
+    @Test fun `sese cevirme ve kucultme`() {
+        var got: Pair<Long, com.nova.downloader.engine.ConvertOptions>? = null
+        show("donustur") { DownloadsScreen(active, done, live, { _, _ -> }, {}, {}, {}, {}, {}, 1, onConvert = { x, o -> got = x.id to o }) }
+        rule.onAllNodes(hasContentDescription("Seçenekler"))[2].performClick(); settle()
+        rule.onNodeWithText("Sese çevir ya da küçült").performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick); settle(); top("donustur")
+        rule.onNodeWithText("En çok 100 MB").performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick); settle()
+        assertEquals(100L shl 20, got!!.second.targetBytes); assertTrue(got!!.first in done.map { it.id })
+        assertEquals(listOf(16L, 25L).map { it shl 20 }, shrinkSizes(30L shl 20)); assertTrue(shrinkSizes(10L shl 20).isEmpty())
+    }
+    @Test fun `donusturme karti`() {
+        val c = listOf(d(1, "Ders kaydı.mp3", DownloadStatus.RUNNING, MediaKind.AUDIO, "MP3").copy(transport = Transport.CONVERT))
+        show("donusuyor") { DownloadsScreen(c, emptyList(), mapOf(1L to LiveProgress(420, 1000, ratio = true)), { _, _ -> }, {}, {}, {}, {}, {}, 0) }
+        rule.onNodeWithText("Dönüştürülüyor", substring = true).assertExists(); rule.onNodeWithContentDescription("Duraklat").assertDoesNotExist(); rule.onNodeWithText("Duraklat").assertDoesNotExist(); rule.onAllNodes(hasText("KB", substring = true)).assertCountEquals(0)
+    }
+    @Test @Config(qualifiers = "w400dp-h1500dp-xhdpi") fun `bolum ve altyazi`() {
+        var c: com.nova.downloader.engine.VideoChoice? = null
+        show("bolum") { VideoScreen(AnalysisState.Ready(video), emptyList(), {}, {}, { _, x -> c = x }, { _, _ -> }, {}, language = SubtitleLang.TR) }
+        fun tap(t: String) { rule.onNode(hasText(t, substring = true) and hasClickAction()).performClick(); rule.mainClock.advanceTimeBy(500) }
+        tap("2160p indir"); assertEquals(listOf("tr"), c!!.subtitles); assertFalse(c!!.wish); assertNull(c!!.clip)
+        rule.onNodeWithText("Yalnızca bir bölümünü indir").performClick(); rule.mainClock.advanceTimeBy(500)
+        rule.onNodeWithText("Bölümü indir").assertIsNotEnabled()
+        "1230".forEach { k -> rule.onNodeWithContentDescription("Başlangıç").performTextInput("$k"); rule.mainClock.advanceTimeBy(60) }
+        rule.onNodeWithText("12:30").assertExists()
+        rule.onNodeWithContentDescription("Bitiş").performTextInput("1000"); rule.mainClock.advanceTimeBy(300)
+        rule.onNodeWithText("Bitiş, başlangıçtan sonra olmalı.").assertExists(); rule.onNodeWithText("Bölümü indir").assertIsNotEnabled()
+        rule.onNodeWithContentDescription("Bitiş").performTextReplacement("1234"); rule.mainClock.advanceTimeBy(500); save("bolum")
+        rule.onNodeWithText("Bölümü indir").performClick(); assertEquals(com.nova.downloader.engine.Clip(750, 754), c!!.clip)
+    }
+    @Test @Config(qualifiers = "w400dp-h2900dp-xhdpi") fun `yeni ayarlar`() {
+        var s = NovaSettings(); val asked = mutableListOf<String>()
+        show("ayarlar-yeni") { SettingsScreen(s, { f -> s = f(s) }, storage, {}, {}, {}, {}, "2.2.0", true, UpdateState.Idle, {}, {}, {}, "", false, {}, null, {}, {}, { asked += "panel" }, { asked += "widget" }) }
+        rule.onNodeWithText("Bildirim paneline ekle").performClick(); rule.onNodeWithText("Ana ekrana widget ekle").performClick(); assertEquals(listOf("panel", "widget"), asked)
+        rule.onNodeWithContentDescription("Deniz").performClick(); assertEquals(Accent.DENIZ, s.accent)
+        rule.onNodeWithText("Türkçe").performClick(); assertEquals(SubtitleLang.TR, s.subtitle)
+    }
+    @Test fun `renkler`() {
+        rule.mainClock.autoAdvance = false
+        var a by androidx.compose.runtime.mutableStateOf(Accent.NAR); var t by androidx.compose.runtime.mutableStateOf(ThemeMode.DARK)
+        rule.setContent { NovaTheme(t, true, a) { Box(Modifier.fillMaxSize().background(nova.bg)) { Home() } } }
+        for (x in Accent.entries - Accent.WALLPAPER) for (m in listOf(ThemeMode.DARK, ThemeMode.LIGHT)) { a = x; t = m; androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications(); rule.mainClock.advanceTimeBy(900); save("renk-${x.name}-${if (m == ThemeMode.DARK) "koyu" else "acik"}") }
+    }
     @Test fun `kitaplik`() = show("kitaplik-acik", ThemeMode.LIGHT) { Downloads(1) }
-    @Test @Config(qualifiers = "w400dp-h2300dp-xhdpi") fun `ayarlar`() = show("ayarlar-koyu") {
+    @Test @Config(qualifiers = "w400dp-h2900dp-xhdpi") fun `ayarlar`() = show("ayarlar-koyu") {
         SettingsScreen(NovaSettings(), {}, storage, {}, {}, {}, {}, "1.0.0", true, UpdateState.Available(UpdateInfo(2, "1.1.0", "Daha hızlı analiz.", "a.apk", 90_000_000, "")), {}, {}, {}, "2025.11.12", false, {}, null, {})
     }
     @Test fun `kitaplik arama ve siralama`() {
@@ -147,14 +189,14 @@ class ScreensTest {
         rule.onNodeWithText("5 dosya indirildi").assertExists(); rule.onNodeWithText("Tatil_1.jpg").assertExists(); rule.onNodeWithText("5 indirildi, 1 indirilemedi").assertExists()
         rule.mainClock.advanceTimeBy(4_500); rule.waitForIdle(); assertEquals(listOf(ok, one), seen)
     }
-    @Test @Config(qualifiers = "w400dp-h2300dp-xhdpi") fun `gecmis kapatilir`() {
+    @Test @Config(qualifiers = "w400dp-h2900dp-xhdpi") fun `gecmis kapatilir`() {
         var s = NovaSettings()
         show("ayar-gecmis") { SettingsScreen(s, { f -> s = f(s) }, storage, {}, {}, {}, {}, "2.0.2", true, UpdateState.Idle, {}, {}, {}, "", false, {}, null, {}) }
         rule.onNodeWithText("İndirme geçmişini tut").performClick(); assertFalse(s.keepHistory)
     }
-    @Test @Config(qualifiers = "w400dp-h2300dp-xhdpi") fun `gorsel klasoru secilir`() {
+    @Test @Config(qualifiers = "w400dp-h2900dp-xhdpi") fun `gorsel klasoru secilir`() {
         var s = NovaSettings(folderUri = "u", folderLabel = "IDM", imageFolderUri = "x", imageFolderLabel = "X"); var asked = 0
-        show("ayar-klasor") { SettingsScreen(s, { f -> s = f(s) }, storage, {}, {}, {}, {}, "2.0.6", true, UpdateState.Idle, {}, {}, {}, "", false, {}, null, {}) { asked++ } }
+        show("ayar-klasor") { SettingsScreen(s, { f -> s = f(s) }, storage, {}, {}, {}, {}, "2.0.6", true, UpdateState.Idle, {}, {}, {}, "", false, {}, null, {}, { asked++ }) }
         rule.onNodeWithText("Görsel klasörü seç").performClick(); assertEquals(1, asked)
         rule.onNodeWithText("Kaldır").performClick(); assertEquals("" to "u", s.imageFolderUri to s.folderUri)
     }
@@ -190,7 +232,7 @@ class ScreensTest {
         assertEquals(listOf(listOf("https://www.instagram.com/p/a/", "https://youtu.be/b")), added)
         rule.onNodeWithContentDescription("Panodan yapıştır").performClick(); rule.mainClock.advanceTimeBy(300); rule.onNodeWithText("Panoda bağlantı yok.").assertIsDisplayed()
     }
-    @Test @Config(qualifiers = "w400dp-h2300dp-xhdpi") fun `arama motoru secilir`() {
+    @Test @Config(qualifiers = "w400dp-h2900dp-xhdpi") fun `arama motoru secilir`() {
         var s = NovaSettings()
         show("ayar-arama") { SettingsScreen(s, { f -> s = f(s) }, storage, {}, {}, {}, {}, "2.0.8", true, UpdateState.Idle, {}, {}, {}, "", false, {}, null, {}) }
         rule.onNodeWithText("Yandex").performClick(); assertEquals(SearchEngine.YANDEX, s.search)

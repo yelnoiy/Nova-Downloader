@@ -38,7 +38,12 @@ import com.nova.downloader.core.*
 import com.nova.downloader.database.DownloadDao
 import com.nova.downloader.database.DownloadEntity
 import com.nova.downloader.database.DownloadStatus
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import com.nova.downloader.engine.ConvertOptions
 import com.nova.downloader.engine.DownloadManager
+import com.nova.downloader.engine.Requests
+import com.nova.downloader.engine.YtOptions
 import com.nova.downloader.engine.LiveProgress
 import com.nova.downloader.engine.headersFrom
 import com.nova.downloader.settings.Confirm
@@ -64,6 +69,7 @@ class DownloadsViewModel @Inject constructor(private val manager: DownloadManage
         Action.PAUSE -> manager.pause(d.id); Action.RESUME -> manager.resume(d.id); Action.CANCEL -> manager.cancel(d.id); Action.FIRST -> manager.prioritize(d.id)
         Action.FAVORITE -> dao.setFavorite(d.id, !d.favorite); Action.DELETE -> manager.deleteFinished(listOf(d) + dao.group("sub:${d.id}"), true); Action.FORGET -> manager.deleteFinished(listOf(d), false); Action.LOCK -> vault.lock(listOf(d))
     } } }
+    fun convert(d: DownloadEntity, o: ConvertOptions) { viewModelScope.launch { manager.enqueue(listOf(Requests.convert(d, o))) } }
     fun pauseAll() { viewModelScope.launch { manager.pauseAll() } }
     fun resumeAll() { viewModelScope.launch { manager.resumeAll() } }
 }
@@ -89,9 +95,11 @@ fun library(all: List<DownloadEntity>, query: String, filter: LibraryFilter, sor
 fun DownloadEntity.thumbModel(): Any? = if (status == DownloadStatus.DONE && kind == MediaKind.IMAGE && fileUri != null) Uri.parse(fileUri) else thumbnail
 fun DownloadEntity.imageHeaders(): Map<String, String> = runCatching { headersFrom(headers) }.getOrDefault(emptyMap()).filterKeys { it == "Referer" }
 
+private fun DownloadEntity.clipped() = transport == Transport.YTDLP && runCatching { YtOptions.fromJson(options).clipped }.getOrDefault(false)
+
 fun statusText(d: DownloadEntity, live: LiveProgress?): String = when (d.status) {
     DownloadStatus.QUEUED -> "Sırada"; DownloadStatus.PAUSED -> "Duraklatıldı"; DownloadStatus.PROCESSING -> "Kaydediliyor"
-    DownloadStatus.RUNNING -> if (live?.processing == true) "Birleştiriliyor" else if (live == null || live.done == 0L) "Hazırlanıyor" else "İndiriliyor"; DownloadStatus.FAILED -> d.error ?: "İndirilemedi"; DownloadStatus.DONE -> "Tamamlandı"
+    DownloadStatus.RUNNING -> if (d.transport == Transport.CONVERT) "Dönüştürülüyor" else if (live?.processing == true) "Birleştiriliyor" else if (live == null || live.done == 0L) { if (d.clipped()) "Bölüm alınıyor" else "Hazırlanıyor" } else "İndiriliyor"; DownloadStatus.FAILED -> d.error ?: "İndirilemedi"; DownloadStatus.DONE -> "Tamamlandı"
 }
 
 /** Medyayı uygulama içinde, diğer dosyaları uygun uygulamada açar. */
@@ -125,14 +133,14 @@ fun DownloadsRoute(onVault: () -> Unit, onPlay: (PlayerRequest) -> Unit, onView:
     val folder by vm.folder.collectAsStateWithLifecycle()
     val c = LocalContext.current
     val a = active ?: return; val d = done ?: return
-    DownloadsScreen(a, d, live, vm::act, vm::pauseAll, vm::resumeAll, { openDownload(c, it, d, onPlay, onView) }, { share(c, it) }, { d -> openFolder(c, chosenFolder(if (d != null) d.fileUri else folder)) }, onVault = onVault, canLock = { Identity.ready(c).also { if (!it) Toast.makeText(c, Identity.MISSING, Toast.LENGTH_LONG).show() } })
+    DownloadsScreen(a, d, live, vm::act, vm::pauseAll, vm::resumeAll, { openDownload(c, it, d, onPlay, onView) }, { share(c, it) }, { d -> openFolder(c, chosenFolder(if (d != null) d.fileUri else folder)) }, onVault = onVault, canLock = { Identity.ready(c).also { if (!it) Toast.makeText(c, Identity.MISSING, Toast.LENGTH_LONG).show() } }, onConvert = vm::convert)
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DownloadsScreen(
     active: List<DownloadEntity>, done: List<DownloadEntity>, live: Map<Long, LiveProgress>, onAct: (Action, DownloadEntity) -> Unit, onPauseAll: () -> Unit, onResumeAll: () -> Unit,
-    onOpen: (DownloadEntity) -> Unit, onShare: (DownloadEntity) -> Unit, onFolder: (DownloadEntity?) -> Unit, startTab: Int = if (active.isEmpty() && done.isNotEmpty()) 1 else 0, onVault: () -> Unit = {}, canLock: () -> Boolean = { true }
+    onOpen: (DownloadEntity) -> Unit, onShare: (DownloadEntity) -> Unit, onFolder: (DownloadEntity?) -> Unit, startTab: Int = if (active.isEmpty() && done.isNotEmpty()) 1 else 0, onVault: () -> Unit = {}, canLock: () -> Boolean = { true }, onConvert: (DownloadEntity, ConvertOptions) -> Unit = { _, _ -> }
 ) {
     var tab by rememberSaveable { mutableIntStateOf(startTab) }
     var query by rememberSaveable { mutableStateOf("") }
@@ -142,6 +150,9 @@ fun DownloadsScreen(
     var menu by remember { mutableStateOf(false) }
     var sheet by remember { mutableStateOf<DownloadEntity?>(null) }
     var deleting by remember { mutableStateOf<DownloadEntity?>(null) }
+    var converting by remember { mutableStateOf<DownloadEntity?>(null) }
+    val context = LocalContext.current
+    val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { u -> u?.let { converting = pickedFile(context, it) } }
     var locking by remember { mutableStateOf<DownloadEntity?>(null) }
     val shown = remember(done, query, filter, sort) { library(done, query, filter, sort) }
     LazyVerticalGrid(GridCells.Adaptive(150.dp), Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 16.dp + LocalBottomSpace.current), verticalArrangement = Arrangement.spacedBy(12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -150,11 +161,11 @@ fun DownloadsScreen(
         if (tab == 0) {
             if (active.isEmpty()) full { EmptyState(NovaIcons.Basket, "Zembil boş", "Ana sayfaya bir bağlantı yapıştır; indirdiklerin yoldayken burada görünür.") }
             else {
-                full {
+                if (active.any { it.transport != Transport.CONVERT || it.status == DownloadStatus.PAUSED }) full {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(Format.speed(live.values.sumOf { it.speed }), Modifier.weight(1f).padding(start = 6.dp), style = MaterialTheme.typography.titleLarge, color = nova.text, maxLines = 1)
                         if (active.any { it.status == DownloadStatus.PAUSED }) GhostButton("Sürdür", onResumeAll, icon = NovaIcons.Play)
-                        if (active.any { it.status in setOf(DownloadStatus.RUNNING, DownloadStatus.QUEUED) }) GhostButton("Duraklat", onPauseAll, icon = NovaIcons.Pause)
+                        if (active.any { it.transport != Transport.CONVERT && it.status in setOf(DownloadStatus.RUNNING, DownloadStatus.QUEUED) }) GhostButton("Duraklat", onPauseAll, icon = NovaIcons.Pause)
                     }
                 }
                 items(active, key = { it.id }, span = { GridItemSpan(maxLineSpan) }) { ActiveCard(it, live[it.id], { a -> onAct(a, it) }, Modifier.animateItem()) }
@@ -173,6 +184,7 @@ fun DownloadsScreen(
                 }
             }
             full { Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) { LibraryFilter.entries.forEach { f -> Pill(f.label, f == filter, { filter = f }) } } }
+            full { GhostButton("Telefondaki videoyu dönüştür", { pick.launch(arrayOf("video/*", "audio/*")) }, Modifier.fillMaxWidth(), NovaIcons.Refresh) }
             if (shown.isEmpty()) full { EmptyState(NovaIcons.Folder, if (done.isEmpty()) "Kitaplık boş" else "Eşleşen dosya yok", if (done.isEmpty()) "Geçmiş açıkken biten indirmeler burada toplanır." else "Aramayı veya filtreyi değiştir.") }
             else if (folders) shown.groupBy { it.folder.ifEmpty { "Klasörsüz" } }.toSortedMap().forEach { (f, l) ->
                 full("k$f") { SectionTitle(f) { Text("${l.size}", style = MaterialTheme.typography.bodyMedium, color = nova.muted) } }
@@ -191,6 +203,7 @@ fun DownloadsScreen(
                     GhostButton("Aç", { sheet = null; onOpen(d) }, Modifier.weight(1f), NovaIcons.Play); GhostButton("Paylaş", { sheet = null; onShare(d) }, Modifier.weight(1f), NovaIcons.Share)
                 }
                 GhostButton(if (d.favorite) "Favorilerden çıkar" else "Favorilere ekle", { sheet = null; onAct(Action.FAVORITE, d) }, Modifier.fillMaxWidth(), if (d.favorite) NovaIcons.StarFill else NovaIcons.Star)
+                if (d.convertible) GhostButton(if (d.kind == MediaKind.AUDIO) "MP3'e çevir" else "Sese çevir ya da küçült", { sheet = null; converting = d }, Modifier.fillMaxWidth(), NovaIcons.Refresh)
                 GhostButton("Kilitli klasöre taşı", { sheet = null; if (canLock()) locking = d }, Modifier.fillMaxWidth(), NovaIcons.Lock)
                 GhostButton("Konumunu aç", { sheet = null; onFolder(d) }, Modifier.fillMaxWidth(), NovaIcons.Folder)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -199,8 +212,42 @@ fun DownloadsScreen(
             }
         }
     }
+    converting?.let { d ->
+        ModalBottomSheet({ converting = null }, containerColor = nova.surface) { ConvertPanel(d) { o -> converting = null; tab = 0; onConvert(d, o) } }
+    }
     locking?.let { d -> Confirm("Kilitli klasöre taşınsın mı?", "Dosya galeriden ve kitaplıktan çıkar; yalnızca parmak izin ya da ekran kilidinle açılır. $VAULT_WARNING", "Kilitle", { locking = null }) { locking = null; onAct(Action.LOCK, d) } }
     deleting?.let { d -> Confirm("Dosya silinsin mi?", "\"${d.fileName}\" telefondan kalıcı olarak silinir.", "Dosyayı sil", { deleting = null }) { deleting = null; onAct(Action.DELETE, d) } }
+}
+
+private val DownloadEntity.convertible get() = fileUri != null && (kind == MediaKind.VIDEO || kind == MediaKind.MOVIE || kind == MediaKind.AUDIO && FileTypes.extOf(fileName) != "mp3")
+
+/** Dosya seçiciden gelen, kitaplıkta olmayan dosya. */
+private fun pickedFile(c: Context, u: Uri): DownloadEntity {
+    runCatching { c.contentResolver.takePersistableUriPermission(u, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+    val (name, size) = runCatching { c.contentResolver.query(u, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME, android.provider.OpenableColumns.SIZE), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) to it.getLong(1) else null } }.getOrNull() ?: ("Dosya" to 0L)
+    val audio = c.contentResolver.getType(u)?.startsWith("audio") ?: (FileTypes.kindOf(FileTypes.extOf(name)) == MediaKind.AUDIO)
+    return DownloadEntity(0, "", "", name.substringBeforeLast('.'), name, kind = if (audio) MediaKind.AUDIO else MediaKind.VIDEO, transport = Transport.CONVERT, platform = "Telefon", totalBytes = size, fileUri = u.toString())
+}
+
+/** Yalnızca dosyadan gerçekten küçük olan boyutlar sunulur. */
+internal fun shrinkSizes(bytes: Long) = listOf(16L, 25, 50, 100, 250, 500).map { it shl 20 }.filter { it < bytes * 9 / 10 }
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ConvertPanel(d: DownloadEntity, onPick: (ConvertOptions) -> Unit) = Column(Modifier.verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Text(d.fileName, style = MaterialTheme.typography.titleMedium, color = nova.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
+    Text("Asıl dosya yerinde kalır, yanına yenisi eklenir.", style = MaterialTheme.typography.bodyMedium, color = nova.muted)
+    if (d.kind == MediaKind.AUDIO && FileTypes.extOf(d.fileName) == "mp3") Text("Bu dosya zaten MP3.", style = MaterialTheme.typography.bodyMedium, color = nova.text)
+    else GhostButton("MP3 yap", { onPick(ConvertOptions()) }, Modifier.fillMaxWidth(), NovaIcons.Music)
+    if (d.kind != MediaKind.AUDIO) {
+        val sizes = shrinkSizes(d.totalBytes)
+        SectionTitle("Küçült")
+        if (sizes.isEmpty()) Text("Bu video zaten küçük.", style = MaterialTheme.typography.bodyMedium, color = nova.muted)
+        else {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) { sizes.forEach { s -> GhostButton("En çok ${s shr 20} MB", { onPick(ConvertOptions(s)) }) } }
+            Text("Görüntü kalitesi boyuta göre düşer. Uzun videolarda zaman alır ve telefon ısınabilir.", style = MaterialTheme.typography.bodySmall, color = nova.muted)
+        }
+    }
 }
 
 private fun LazyGridScope.full(key: Any? = null, content: @Composable LazyGridItemScope.() -> Unit) = item(key, { GridItemSpan(maxLineSpan) }, content = content)
@@ -228,7 +275,7 @@ private fun ActiveCard(d: DownloadEntity, live: LiveProgress?, onAct: (Action) -
     if (d.status == DownloadStatus.FAILED) Text(d.error ?: "İndirilemedi", style = MaterialTheme.typography.bodySmall, color = nova.error)
     else {
         NovaProgress(if (running && (p.processing || p.done == 0L)) null else p.fraction ?: if (running) null else 0f, color = if (running) null else nova.muted)
-        val amount = if (p.bytes != null) "${p.done}/${p.total} görsel · ${Format.bytes(p.bytes!!)}" else if (p.total > 0) "${Format.bytes(p.done)} / ${Format.bytes(p.total)}" else if (p.done > 0) Format.bytes(p.done) else null
+        val amount = if (p.bytes != null) "${p.done}/${p.total} görsel · ${Format.bytes(p.bytes!!)}" else if (p.ratio) null else if (p.total > 0) "${Format.bytes(p.done)} / ${Format.bytes(p.total)}" else if (p.done > 0) Format.bytes(p.done) else null
         val rate = if (running && !p.processing && p.speed > 0) Format.speed(p.speed) else statusText(d, live)
         info = listOfNotNull(amount, rate, if (running) p.etaSec?.let { "${Format.eta(it)} kaldı" } else null).joinToString(" · ")
     }
@@ -236,7 +283,8 @@ private fun ActiveCard(d: DownloadEntity, live: LiveProgress?, onAct: (Action) -
         Text(info, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = nova.muted, maxLines = 2)
         if (d.status == DownloadStatus.QUEUED) IconBtn(NovaIcons.Up, "Öne al", { onAct(Action.FIRST) })
         when (d.status) {
-            DownloadStatus.RUNNING, DownloadStatus.QUEUED -> IconBtn(NovaIcons.Pause, "Duraklat", { onAct(Action.PAUSE) })
+            // Dönüştürme kaldığı yerden sürmez; yalnızca iptal edilir.
+            DownloadStatus.RUNNING, DownloadStatus.QUEUED -> if (d.transport != Transport.CONVERT) IconBtn(NovaIcons.Pause, "Duraklat", { onAct(Action.PAUSE) })
             DownloadStatus.PAUSED -> IconBtn(NovaIcons.Play, "Sürdür", { onAct(Action.RESUME) }, tint = nova.accentText)
             DownloadStatus.FAILED -> IconBtn(NovaIcons.Refresh, "Yeniden dene", { onAct(Action.RESUME) }, tint = nova.accentText)
             else -> Unit
