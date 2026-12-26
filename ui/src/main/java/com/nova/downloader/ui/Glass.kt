@@ -122,8 +122,11 @@ private fun glassEffect(size: Size, radius: Float, density: Float): RenderEffect
 
 @RequiresApi(33)
 internal fun lens(size: Size, radius: Float, density: Float) = RuntimeShader(LENS).apply {
-    setFloatUniform("box", size.width, size.height); setFloatUniform("radius", radius); setFloatUniform("edge", 22 * density); setFloatUniform("bend", 36 * density)
+    setFloatUniform("box", size.width, size.height); setFloatUniform("radius", radius); setFloatUniform("edge", EDGE * density); setFloatUniform("bend", BEND * density)
 }
+
+internal const val EDGE = 22f
+internal const val BEND = 36f
 
 /** Kenara yaklaştıkça görüntü içeri doğru bükülür, renkler hafifçe ayrılır ve canlanır. */
 internal const val LENS = """

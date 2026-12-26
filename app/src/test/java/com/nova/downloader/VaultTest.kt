@@ -66,6 +66,12 @@ class VaultTest {
         assertTrue(again.items.value.isEmpty()); assertEquals(listOf("liste.json"), dir.list()!!.toList())
     }
 
+    @Test fun `telefondan secilen dosya kitaplikta olmadan kilitlenir`() = runBlocking {
+        val v = vault(); val f = tmp.newFile("tatil.jpg").apply { writeText("resim") }
+        v.lockPicked(listOf(Uri.fromFile(f))).join()
+        val i = v.items.value.single(); assertEquals(MediaKind.IMAGE, i.kind); assertTrue(i.name.endsWith("tatil.jpg")); assertFalse(f.exists()); assertEquals("resim", v.file(i.file).readText())
+    }
+
     @Test fun `ozgun dosya silinemezse kilitlenmis sayilmaz`() = runBlocking {
         val v = vault(); val d = add("a.jpg", "resim", MediaKind.IMAGE); stuck = true
         v.lock(listOf(d)).join()

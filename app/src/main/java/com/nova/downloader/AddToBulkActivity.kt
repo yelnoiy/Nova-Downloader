@@ -18,6 +18,7 @@ class AddToBulkActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val urls = Urls.extractAll(intent.getStringExtra(Intent.EXTRA_TEXT))
+        if (openPlaylist(urls)) return
         lifecycleScope.launch {
             val text = if (urls.isEmpty()) "Paylaşılan metinde bağlantı yok." else if (bulk.add(urls) == 0) if (bulk.items.value.size >= BulkList.LIMIT) "Zembil: toplu liste dolu" else "Zembil: bu bağlantı zaten listede" else "Zembil: toplu listede ${bulk.items.value.size} bağlantı var"
             Toast.makeText(applicationContext, text, Toast.LENGTH_SHORT).show()

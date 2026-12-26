@@ -95,6 +95,7 @@ class BulkTest {
         a.bulk.items.value.single().let { assertEquals("https://www.instagram.com/p/abc/", it.url); assertFalse(it.reading) }
         send("https://www.instagram.com/p/abc/"); assertEquals("Zembil: bu bağlantı zaten listede", ShadowToast.getTextOfLatestToast())
         send("merhaba"); assertEquals("Paylaşılan metinde bağlantı yok.", ShadowToast.getTextOfLatestToast())
+        assertEquals(MainActivity::class.java.name, Shadows.shadowOf(send("https://www.youtube.com/playlist?list=PLabc")).nextStartedActivity.component!!.className); assertEquals(1, a.bulk.items.value.size)
     }
 
     @Test fun `hemen indirilenler okunup kuyruga girer hatali olan listede kalir`() = runBlocking {

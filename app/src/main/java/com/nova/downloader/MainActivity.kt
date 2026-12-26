@@ -192,6 +192,8 @@ private fun NovaRoot(vm: MainViewModel) {
     val secret = current == "kilitli" || current == "oynatici" && Showing.player?.secret == true || current == "gorsel-ac" && Showing.viewer?.secret == true
     val window = (LocalContext.current as? android.app.Activity)?.window
     LaunchedEffect(secret) { if (secret) window?.addFlags(FLAG_SECURE) else window?.clearFlags(FLAG_SECURE) }
+    // Klasörden başka ekrana geçilince de kilitlenir; geri dönülünce yeniden sorulur.
+    LaunchedEffect(secret) { if (!secret) vm.vault.open.value = false }
     LaunchedEffect(secret, unlocked) { if (secret && !unlocked && current != "kilitli") nav.popBackStack("kilitli", false) }
     val note by vm.vault.message.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -201,17 +203,19 @@ private fun NovaRoot(vm: MainViewModel) {
     val backdrop = rememberBackdrop()
     val density = LocalDensity.current
     var barHeight by remember { mutableStateOf(0.dp) }
+    // Klavye açıkken içerik klavyenin üstünde biter ve sekmeler gizlenir; yazılan alan arkada kalmaz.
+    val keyboard = with(density) { WindowInsets.ime.getBottom(this).toDp() }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val wide = maxWidth >= 600.dp
         val bare = current == "oynatici" || current == "gorsel-ac"
         // Çubuklar içeriğin üstünde yüzer; içerik ekranın altına kadar uzanıp arkalarından geçer.
         Box(Modifier.fillMaxSize().backdropSource(backdrop, glass && glassSupported && !full).ambient()) {
-            Row(Modifier.fillMaxSize().then(if (bare) Modifier else if (full) Modifier.safeDrawingPadding() else Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)))) {
+            Row(Modifier.fillMaxSize().then(if (bare) Modifier else if (full) Modifier.safeDrawingPadding() else Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)).padding(bottom = keyboard))) {
                 if (wide && !full) Column(Modifier.fillMaxHeight().width(96.dp).padding(vertical = 12.dp), Arrangement.spacedBy(6.dp), Alignment.CenterHorizontally) {
                     NovaMark(Modifier.padding(bottom = 14.dp)); tabs.forEach { TabItem(it, it.route == section, badge(it), Modifier.fillMaxWidth(), true) { open(it) } }
                 }
                 Column(Modifier.weight(1f)) {
-                    CompositionLocalProvider(LocalBottomSpace provides if (full) 0.dp else barHeight) {
+                    CompositionLocalProvider(LocalBottomSpace provides if (full) 0.dp else (barHeight - keyboard).coerceAtLeast(0.dp)) {
                         NavHost(nav, "ana", Modifier.weight(1f).then(if (full) Modifier.fillMaxWidth() else Modifier.widthIn(max = 1100.dp).align(Alignment.CenterHorizontally)),
                             enterTransition = { fadeIn(tween(200)) + slideInVertically(tween(220)) { it / 40 } }, exitTransition = { fadeOut(tween(120)) }, popEnterTransition = { fadeIn(tween(200)) }, popExitTransition = { fadeOut(tween(120)) }) {
                             composable("ana") { HomeRoute({ nav.tab(it) }, browse, queued, play, view, playlist) }
@@ -233,7 +237,7 @@ private fun NovaRoot(vm: MainViewModel) {
         if (!full) Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().onSizeChanged { barHeight = with(density) { it.height.toDp() } }
             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal)).padding(start = if (wide) 96.dp else 0.dp)) {
             TrayBar(tray, live, vm::traySeen, { nav.tab("indirmeler") }, backdrop)
-            if (!wide) NavBar(section, badge, backdrop, open)
+            if (!wide && keyboard == 0.dp) NavBar(section, badge, backdrop, open)
         }
     }
 }

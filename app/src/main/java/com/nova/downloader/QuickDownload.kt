@@ -24,6 +24,13 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
+/** Bütün bir oynatma listesi sormadan indirilmez; seçim ekranı açılır. */
+internal fun ComponentActivity.openPlaylist(urls: List<String>): Boolean {
+    val list = urls.singleOrNull()?.takeIf { Playlists.only(it) != null } ?: return false
+    startActivity(Intent(this, MainActivity::class.java).setAction(Intent.ACTION_SEND).putExtra(Intent.EXTRA_TEXT, list).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    finish(); return true
+}
+
 /** Paylaş menüsündeki "Zembil ile hemen indir": uygulamayı açmadan, ayardaki kaliteyle indirmeye başlar. */
 @AndroidEntryPoint
 class QuickDownloadActivity : ComponentActivity() {
@@ -34,11 +41,7 @@ class QuickDownloadActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         val text = intent.getStringExtra(Intent.EXTRA_TEXT)
         val urls = Urls.extractAll(text)
-        // Bütün bir listeyi sormadan indirmek yerine seçim ekranı açılır.
-        if (urls.size == 1 && Playlists.only(urls[0]) != null) {
-            startActivity(Intent(this, MainActivity::class.java).setAction(Intent.ACTION_SEND).putExtra(Intent.EXTRA_TEXT, urls[0]).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-            finish(); return
-        }
+        if (openPlaylist(urls)) return
         lifecycleScope.launch {
             val quality = settings.settings.first().quickQuality
             val message = if (urls.isEmpty()) "Paylaşılan metinde bağlantı yok." else if (!bulk.quick(urls, quality)) "Zembil: toplu liste dolu, önce listeyi boşalt" else {

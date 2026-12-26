@@ -10,6 +10,8 @@ import android.net.Uri
 import android.os.Build
 import android.os.CancellationSignal
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -81,6 +83,7 @@ fun VaultRoute(onBack: () -> Unit, onPlay: (PlayerRequest) -> Unit, onView: (Vie
     val busy by vault.busy.collectAsStateWithLifecycle()
     var error by remember { mutableStateOf<String?>(null) }
     val ask = { error = null; Identity.ask(c) { if (it == null) vault.open.value = true else error = it.ifEmpty { null } } }
+    val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { if (it.isNotEmpty()) vault.lockPicked(it) }
     LaunchedEffect(Unit) { if (!vault.open.value) ask() }
     if (!open) return VaultLocked(error, onBack, ask)
     VaultScreen(items, library.filter { it.fileUri != null && it.groupId?.startsWith("sub:") != true }, busy, onBack, { i ->
@@ -90,7 +93,7 @@ fun VaultRoute(onBack: () -> Unit, onPlay: (PlayerRequest) -> Unit, onView: (Vie
             MediaKind.IMAGE -> items.filter { it.kind == MediaKind.IMAGE }.let { l -> onView(ViewerRequest(l.map { ViewItem(uri(it.file), uri(it.file), emptyMap()) }, l.indexOf(i).coerceAtLeast(0), secret = true)) }
             else -> send(c, vault, i, Intent.ACTION_VIEW)
         }
-    }, { send(c, vault, it, Intent.ACTION_SEND) }, { vault.lock(it) }, { vault.release(it) }, { vault.delete(it) }, { vault.file(it.file) })
+    }, { send(c, vault, it, Intent.ACTION_SEND) }, { vault.lock(it) }, { vault.release(it) }, { vault.delete(it) }, { vault.file(it.file) }) { pick.launch(arrayOf("*/*")) }
 }
 
 private fun send(c: Context, vault: Vault, i: VaultItem, action: String) {
@@ -110,7 +113,7 @@ fun VaultLocked(error: String?, onBack: () -> Unit, onUnlock: () -> Unit) = Colu
 @Composable
 fun VaultScreen(
     items: List<VaultItem>, library: List<DownloadEntity>, busy: String?, onBack: () -> Unit, onOpen: (VaultItem) -> Unit, onShare: (VaultItem) -> Unit,
-    onLock: (List<DownloadEntity>) -> Unit, onRelease: (VaultItem) -> Unit, onDelete: (VaultItem) -> Unit, fileOf: (VaultItem) -> java.io.File
+    onLock: (List<DownloadEntity>) -> Unit, onRelease: (VaultItem) -> Unit, onDelete: (VaultItem) -> Unit, fileOf: (VaultItem) -> java.io.File, onPick: () -> Unit = {}
 ) {
     var sheet by remember { mutableStateOf<VaultItem?>(null) }
     var deleting by remember { mutableStateOf<VaultItem?>(null) }
@@ -141,7 +144,7 @@ fun VaultScreen(
         var picked by remember { mutableStateOf(emptySet<Long>()) }
         Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("Kilitlenecek dosyaları seç", style = MaterialTheme.typography.titleMedium, color = nova.text)
-            if (library.isEmpty()) Text("Kitaplıkta dosya yok.", style = MaterialTheme.typography.bodyMedium, color = nova.muted)
+            if (library.isEmpty()) Text("Kitaplıkta dosya yok. İndirme geçmişi kapalıysa inenler burada görünmez; telefondan seçebilirsin.", style = MaterialTheme.typography.bodyMedium, color = nova.muted)
             LazyColumn(Modifier.weight(1f, fill = false)) {
                 items(library, key = { it.id }) { d ->
                     val on = d.id in picked
@@ -151,6 +154,7 @@ fun VaultScreen(
                     }
                 }
             }
+            GhostButton("Telefondan seç", { adding = false; onPick() }, Modifier.fillMaxWidth(), NovaIcons.Folder)
             PrimaryButton(if (picked.isEmpty()) "Dosya seç" else "${picked.size} dosyayı kilitle", { adding = false; onLock(library.filter { it.id in picked }) }, Modifier.fillMaxWidth(), NovaIcons.Lock, picked.isNotEmpty())
         }
     }

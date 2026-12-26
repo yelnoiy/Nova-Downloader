@@ -27,6 +27,7 @@ import androidx.compose.ui.unit.dp
 import com.nova.downloader.core.MediaAnalysis
 import com.nova.downloader.core.MediaKind
 import com.nova.downloader.core.BulkQuality
+import com.nova.downloader.core.Playlists
 import com.nova.downloader.core.Urls
 import com.nova.downloader.ui.*
 
@@ -59,7 +60,9 @@ fun BulkPanel(items: List<BulkItem>, onAdd: suspend (List<String>) -> Int, onRem
     }
     fun add(raw: String, missing: String) {
         val found = Urls.extractAll(raw).ifEmpty { listOfNotNull(Urls.normalize(raw)) }
-        if (found.isEmpty()) note = missing else { adding = found; text = "" }
+        // Listeden seçim kendi ekranında yapılır; burada yalnızca ilk videoları inerdi.
+        if (found.any { Playlists.only(it) != null }) note = "Oynatma listesini ana sayfadaki tekli alana yapıştır; videoları orada seçersin."
+        else if (found.isEmpty()) note = missing else { adding = found; text = "" }
     }
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         // Yapıştırılan bağlantı kendiliğinden listeye geçer; elle yazılan için klavyedeki tuş ya da Ekle kullanılır.

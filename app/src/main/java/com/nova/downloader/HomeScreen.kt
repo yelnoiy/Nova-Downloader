@@ -110,7 +110,7 @@ fun HomeRoute(onTab: (String) -> Unit, onBrowse: (String?) -> Unit, onQueued: ()
     var bulkOpen by rememberSaveable { mutableStateOf(false) }
     // Bölüm açılmadan önce panoda duran bağlantı eklenmez; açıkken kopyalananlar eklenir.
     var seen by rememberSaveable { mutableStateOf<String?>(null) }
-    LaunchedEffect(clip) { if (clip != null && clip != seen) { seen = clip; if (bulkOpen) vm.bulk.add(Urls.extractAll(Clipboard.text(context))) } }
+    LaunchedEffect(clip) { if (clip != null && clip != seen) { seen = clip; if (bulkOpen) vm.bulk.add(Urls.extractAll(Clipboard.text(context)).filter { Playlists.only(it) == null }) } }
     LaunchedEffect(focused, bulk) { if (focused) vm.bulk.wake() }
     LaunchedEffect(focused, settings.clipboardWatch) { clip = if (focused && settings.clipboardWatch) Urls.extract(Clipboard.text(context)) else null }
     HomeScreen(state, active, live, if (settings.keepHistory) recent else emptyList(), remember(recent) { readStorage() }, clip, { u -> Playlists.only(u)?.let(onPlaylist) ?: vm.analyze(u) }, vm::clear, { vm.download(it, onQueued) }, onTab, onBrowse, { openDownload(context, it, recent, onPlay, onView) }, bulkOpen, bulk.size, { bulkOpen = !bulkOpen },

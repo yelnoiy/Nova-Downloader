@@ -2,6 +2,7 @@ package com.nova.downloader
 
 import android.content.Context
 import android.net.Uri
+import android.provider.OpenableColumns
 import com.nova.downloader.core.ErrorKind
 import com.nova.downloader.core.FileTypes
 import com.nova.downloader.core.MediaKind
@@ -59,6 +60,13 @@ class Vault @Inject constructor(@ApplicationContext private val context: Context
 
     /** Taşıma ekrandan çıkılsa da sürer. */
     fun lock(all: List<DownloadEntity>): Job = work { all.forEachIndexed { i, d -> busy.value = if (all.size > 1) "Kilitleniyor: ${i + 1}/${all.size}" else "Kilitleniyor"; lockOne(d) } }
+    /** Kitaplıkta olmayan, telefonun dosya seçicisinden gelen dosyalar. */
+    fun lockPicked(uris: List<Uri>): Job = scope.launch {
+        lock(uris.map { u ->
+            val name = runCatching { context.contentResolver.query(u, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null } }.getOrNull() ?: u.lastPathSegment?.substringAfterLast('/') ?: "Dosya"
+            DownloadEntity(0, "", "", name.substringBeforeLast('.'), name, kind = FileTypes.kindOf(FileTypes.extOf(name)), transport = Transport.HTTP, fileUri = u.toString())
+        }).join()
+    }
     fun release(i: VaultItem): Job = work { busy.value = "Kitaplığa taşınıyor"; releaseOne(i) }
     fun delete(i: VaultItem): Job = work { save(_items.value - i); (i.subs.map { it.file } + i.file).forEach { file(it).delete() } }
 
@@ -72,7 +80,7 @@ class Vault @Inject constructor(@ApplicationContext private val context: Context
     /** Önce kopyalanır ve denetlenir, sonra özgün dosya silinir. Silinemezse kilitlenmiş sayılmaz. */
     private suspend fun lockOne(d: DownloadEntity) {
         val uri = d.fileUri ?: throw NovaException(ErrorKind.STORAGE, "Dosya bulunamadı.")
-        val subs = dao.group("sub:${d.id}")
+        val subs = if (d.id == 0L) emptyList() else dao.group("sub:${d.id}")
         val made = mutableListOf<File>()
         val main: VaultItem
         try {

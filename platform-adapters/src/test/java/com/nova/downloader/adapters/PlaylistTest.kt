@@ -26,6 +26,6 @@ class PlaylistTest {
     @Test fun `canli liste`() {
         val f = System.getenv("NOVA_LISTE"); Assume.assumeTrue(f != null)
         val p = PlaylistReader.parse(File(f!!).readText()); println("LISTE ${p.title} ${p.items.size}/${p.total} ${p.items.first()}")
-        assertEquals(p.total, p.items.size); assertTrue(p.items.all { "watch?v=" in it.url })
+        assertEquals(p.total, p.items.size); assertTrue(p.items.size > 50); assertTrue(p.items.all { "watch?v=" in it.url })
     }
 }

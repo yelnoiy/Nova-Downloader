@@ -39,6 +39,37 @@ class AppTest {
         ActivityScenario.launch(MainActivity::class.java).use { waitText("Zembile ne koyalım?"); rule.onNodeWithText("Video ara").performClick(); waitText("Videoyu bul"); tab("Ana Sayfa"); waitText("Zembile ne koyalım?") }
     }
 
+    @Test fun `kilitli klasorden cikinca yeniden kilitlenir`() {
+        ActivityScenario.launch(MainActivity::class.java).use { s ->
+            waitText("Zembile ne koyalım?"); tab("İndirmeler"); waitText("Kitaplık"); rule.onNodeWithContentDescription("Kilitli klasör").performClick(); waitText("Kilidi aç")
+            lateinit var a: MainActivity; s.onActivity { a = it }
+            val vault = androidx.lifecycle.ViewModelProvider(a)[MainViewModel::class.java].vault
+            fun secure() = a.window.attributes.flags and android.view.WindowManager.LayoutParams.FLAG_SECURE != 0
+            Assert.assertTrue(secure()); vault.open.value = true; waitText("Klasör boş")
+            tab("Ana Sayfa"); waitText("Zembile ne koyalım?"); rule.waitForIdle(); Assert.assertFalse(vault.open.value); Assert.assertFalse(secure())
+            tab("İndirmeler"); rule.waitForIdle(); rule.onAllNodesWithText("Klasör boş").assertCountEquals(0)
+        }
+    }
+
+    @Test fun `klavye acilinca yazi alani arkada kalmaz`() {
+        ActivityScenario.launch(MainActivity::class.java).use { s ->
+            waitText("Zembile ne koyalım?"); tab("Ayarlar"); waitText("Aynı anda indirme")
+            fun keyboard(px: Int) { s.onActivity { a -> a.window.decorView.dispatchApplyWindowInsets(android.view.WindowInsets.Builder().setInsets(android.view.WindowInsets.Type.ime(), android.graphics.Insets.of(0, 0, 0, px)).setVisible(android.view.WindowInsets.Type.ime(), px > 0).build()) }; rule.waitForIdle() }
+            val list = rule.onAllNodes(hasScrollToNodeAction()).onFirst(); val whole = list.fetchSemanticsNode().boundsInRoot.bottom
+            keyboard(700); Assert.assertEquals(whole - 700, list.fetchSemanticsNode().boundsInRoot.bottom, 2f); rule.onAllNodesWithText("Ana Sayfa").assertCountEquals(0)
+            keyboard(0); Assert.assertEquals(whole, list.fetchSemanticsNode().boundsInRoot.bottom, 2f); rule.onNodeWithText("Ana Sayfa").assertIsDisplayed()
+        }
+    }
+
+    @Test fun `acik temada cam`() {
+        ActivityScenario.launch(MainActivity::class.java).use { s ->
+            waitText("Zembile ne koyalım?"); tab("Ayarlar"); waitText("Aynı anda indirme")
+            rule.onAllNodes(hasScrollToNodeAction()).onFirst().performScrollToNode(hasText("Açık")); rule.onNodeWithText("Açık").performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick); rule.waitForIdle()
+            lateinit var a: MainActivity; s.onActivity { a = it }; a.glassShot("uygulama-acik") { rule.runOnUiThread(it) }
+            rule.onNodeWithText("Koyu").performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick); rule.waitForIdle()
+        }
+    }
+
     @Test fun `toplu bolum acikken kopyalanan baglanti eklenir`() {
         val c = ApplicationProvider.getApplicationContext<android.app.Application>().getSystemService(android.content.ClipboardManager::class.java)
         fun copy(t: String) = c.setPrimaryClip(android.content.ClipData.newPlainText("", t))

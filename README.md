@@ -26,6 +26,10 @@ Motor, analiz, adaptörler, güncelleyici ve ekranlar otomatik testlerden geçer
 - yt-dlp ve FFmpeg'in telefonda çalışması.
 - Pixiv, YouTube, Instagram ve diğer sitelerin canlı yanıtları. Uygulama bu siteleri deneysel gösterir.
 - Sayfayı arkada açıp video arama (WebView yalnızca telefonda çalışır).
+- Başka uygulamadan paylaşınca, Zembil kapalıyken indirmenin başlaması.
+- Parmak izi penceresi.
+- Android 13 ve üstünde camın kenarlarındaki bükülme ile kaydırırken bulanıklığın akıcılığı.
+- MP3 kapağının müzik uygulamalarında görünmesi (etiket, dosya üzerinde ayrı bir okuyucuyla denetlendi).
 
 Internet Archive canlı sitede denendi: kamu malı bir filmin kaliteleri bulundu, kısa bir film indirildi (`NOVA_ARCHIVE=1` ile `LiveArchiveTest`).
 

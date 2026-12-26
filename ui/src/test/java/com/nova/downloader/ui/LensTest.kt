@@ -28,7 +28,7 @@ class LensTest {
         }
         // Test motoru Android 12 yazımını bekler; telefondaki "content.eval(x)" orada "sample(content, x)" idi.
         // Ayrıca verilen sayıları gölgelendiriciye iletmez; aynı sayılar metne yazılır.
-        val source = listOf("float2 box" to "float2($w.0, $h.0)", "float radius" to "70.0", "float edge" to "44.0", "float bend" to "72.0")
+        val source = listOf("float2 box" to "float2($w.0, $h.0)", "float radius" to "70.0", "float edge" to "${EDGE * 2}", "float bend" to "${BEND * 2}")
             .fold(LENS.replace("content.eval(", "sample(content, ")) { t, (name, value) -> check("uniform $name;" in t); t.replace("uniform $name;", "const $name = $value;") }
         val s = android.graphics.RuntimeShader(source)
         s.setInputShader("content", BitmapShader(stripes, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP))
