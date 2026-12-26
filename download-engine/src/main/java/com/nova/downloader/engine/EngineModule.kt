@@ -16,6 +16,8 @@ import javax.inject.Singleton
 @InstallIn(SingletonComponent::class)
 abstract class EngineModule {
     @Binds abstract fun ytDlp(x: AndroidYtDlp): YtDlp
+    @Binds abstract fun ffmpeg(x: AndroidYtDlp): FfmpegTool
+    @Binds abstract fun converter(x: FfmpegConverter): Converter
     @Binds abstract fun publisher(x: AndroidPublisher): Publisher
     @Binds abstract fun launcher(x: WorkLauncher): QueueLauncher
     @Binds abstract fun connectivity(x: AndroidConnectivity): Connectivity

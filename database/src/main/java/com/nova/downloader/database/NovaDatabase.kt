@@ -54,14 +54,15 @@ interface DownloadDao {
     @Query("SELECT * FROM downloads WHERE status != 'DONE' ORDER BY priority DESC, id") fun observeActive(): Flow<List<DownloadEntity>>
     @Query("SELECT * FROM downloads WHERE status = 'DONE' ORDER BY finishedAt DESC") fun observeDone(): Flow<List<DownloadEntity>>
     @Query("SELECT * FROM downloads WHERE status = 'DONE' ORDER BY finishedAt DESC LIMIT :n") fun observeRecent(n: Int): Flow<List<DownloadEntity>>
-    @Query("SELECT COUNT(*) FROM downloads WHERE status = 'QUEUED'") fun observeQueuedCount(): Flow<Int>
+    @Query("SELECT COUNT(*) FROM downloads WHERE status = 'QUEUED' AND (transport = 'CONVERT') = :convert") suspend fun queued(convert: Boolean): Int
     @Query("SELECT * FROM downloads WHERE id = :id") suspend fun get(id: Long): DownloadEntity?
     @Query("SELECT * FROM downloads WHERE groupId = :group ORDER BY id") suspend fun group(group: String): List<DownloadEntity>
-    @Query("SELECT * FROM downloads WHERE status = 'QUEUED' AND id NOT IN (:running) ORDER BY priority DESC, id LIMIT 1") suspend fun next(running: List<Long>): DownloadEntity?
-    @Query("SELECT id FROM downloads WHERE status IN ('RUNNING','PROCESSING')") suspend fun runningIds(): List<Long>
+    @Query("SELECT * FROM downloads WHERE status = 'QUEUED' AND id NOT IN (:running) AND (transport = 'CONVERT') = :convert ORDER BY priority DESC, id LIMIT 1") suspend fun next(running: List<Long>, convert: Boolean): DownloadEntity?
+    @Query("SELECT id FROM downloads WHERE status IN ('RUNNING','PROCESSING') AND (transport = 'CONVERT') = :convert") suspend fun runningIds(convert: Boolean): List<Long>
 
     @Query("UPDATE downloads SET status = :status, error = NULL, errorKind = NULL WHERE id = :id") suspend fun setStatus(id: Long, status: DownloadStatus)
     @Query("UPDATE downloads SET status = :to WHERE status IN (:from)") suspend fun moveAll(from: List<DownloadStatus>, to: DownloadStatus)
+    @Query("UPDATE downloads SET status = :to WHERE status IN ('RUNNING','PROCESSING') AND (transport = 'CONVERT') = :convert") suspend fun moveRunning(to: DownloadStatus, convert: Boolean)
     @Query("UPDATE downloads SET doneBytes = :done, totalBytes = :total WHERE id = :id") suspend fun setProgress(id: Long, done: Long, total: Long)
     @Query("UPDATE downloads SET status = 'FAILED', error = :error, errorKind = :kind WHERE id = :id") suspend fun fail(id: Long, error: String, kind: String)
     @Query("UPDATE downloads SET status = 'DONE', fileName = :name, fileUri = :uri, sha256 = :sha, totalBytes = :size, doneBytes = :size, kind = :kind, finishedAt = :at, error = NULL, errorKind = NULL WHERE id = :id")

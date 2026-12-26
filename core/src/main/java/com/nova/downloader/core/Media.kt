@@ -11,8 +11,8 @@ val MediaKind.section: Section
         MediaKind.FILE -> Section.FILE
     }
 
-/** Bir dosyanın nasıl taşınacağı: doğrudan HTTP, yt-dlp + FFmpeg ya da birden çok görselden ZIP. */
-enum class Transport { HTTP, YTDLP, BUNDLE }
+/** Bir dosyanın nasıl taşınacağı: doğrudan HTTP, yt-dlp + FFmpeg, birden çok görselden ZIP ya da telefondaki dosyayı dönüştürme. */
+enum class Transport { HTTP, YTDLP, BUNDLE, CONVERT }
 
 enum class Container(val ext: String) { MP4("mp4"), MKV("mkv"), WEBM("webm") }
 

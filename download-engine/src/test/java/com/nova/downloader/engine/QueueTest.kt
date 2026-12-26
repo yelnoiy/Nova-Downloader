@@ -40,15 +40,19 @@ class QueueTest {
 
     private var ytRuns = 0
     private var ytFail = false
+    private var subFail = false
+    private val allArgs = mutableListOf<List<Pair<String, String?>>>()
+    private var convert: suspend (File) -> File = { d -> d.mkdirs(); d.resolve("sonuc.mp3").apply { writeText("ses") } }
+    private var converting = 0
     private val infos by lazy { InfoCache(tmp.newFolder("bilgi")) { clock } }
     private var clock = System.currentTimeMillis()
     private val fakeYt = object : YtDlp {
         override suspend fun run(url: String, args: List<Pair<String, String?>>, js: Boolean, onLine: ((String) -> Unit)?): String {
-            ytArgs = args; ytRuns++
+            ytArgs = args; allArgs += args; ytRuns++
             if (ytFail && args.any { it.first == "--load-info-json" }) throw NovaException(ErrorKind.EXPIRED)
             val dir = File(args.first { it.first == "-o" }.second!!).parentFile!!
             onLine?.invoke("NOVA|137|50|100"); onLine?.invoke("NOVA|140|10|20")
-            dir.resolve("media.mp4").writeText("video"); dir.resolve("media.tr.srt").writeText("alt")
+            if (args.any { it.first == "--write-subs" }) { if (subFail) throw NovaException(ErrorKind.RATE_LIMITED); dir.resolve("media.tr.srt").writeText("alt") } else dir.resolve("media.mp4").writeText("video")
             return ""
         }
         override suspend fun version() = "x"
@@ -69,9 +73,10 @@ class QueueTest {
         val http = HttpDownloader(OkHttpClient(), limiter)
         DownloadManager(dao, http, YtDlpTask(fakeYt, CookieFile(context, sessions), infos), BundleTask(http), publisher,
             object : SettingsRepository { override val settings = prefs; override suspend fun update(transform: (NovaSettings) -> NovaSettings) { prefs.value = transform(prefs.value) } },
-            limiter, WorkDirs(tmp.root), object : QueueLauncher { override fun launch() { launches.incrementAndGet() } },
+            limiter, WorkDirs(tmp.root), object : QueueLauncher { override fun launch() { launches.incrementAndGet() }; override fun launchConvert() { converting++ } },
             object : Connectivity { override fun online() = online },
-            object : DownloadEvents { override fun done(item: DownloadEntity) { messages += "ok ${item.fileName}" }; override fun failed(item: DownloadEntity, message: String) { messages += message } }, AudioTagger(okhttp3.OkHttpClient()))
+            object : DownloadEvents { override fun done(item: DownloadEntity, note: String?) { messages += "ok ${item.fileName}"; note?.let { messages += it } }; override fun failed(item: DownloadEntity, message: String) { messages += message } }, AudioTagger(okhttp3.OkHttpClient()),
+            object : Converter { override suspend fun convert(source: String, o: ConvertOptions, dir: File, onProgress: (Float) -> Unit): File { onProgress(.5f); return convert(dir) } })
     }
 
     @Before fun start() {
@@ -200,7 +205,33 @@ class QueueTest {
         manager.runQueue()
         assertEquals("Film.mp4", dao.get(1)!!.fileName)
         assertEquals("Film.tr.srt", dao.group("sub:1").single().fileName)
-        assertTrue(("--merge-output-format" to "mkv") in ytArgs && ("--sub-langs" to "tr") in ytArgs)
+        assertTrue(("--merge-output-format" to "mkv") in allArgs[0] && ("--sub-langs" to "tr") in allArgs[1])
+    }
+
+    @Test fun `altyazi alinamazsa video yine iner`() = runBlocking {
+        subFail = true
+        fun film(n: String, o: YtOptions) = item(n, kind = MediaKind.VIDEO, t = Transport.YTDLP, options = o.toJson())
+        manager.enqueue(listOf(film("Secili", YtOptions(subtitles = listOf("tr"))), film("Ayardan", YtOptions(wish = "tr")))); manager.runQueue()
+        assertEquals(listOf(DownloadStatus.DONE, DownloadStatus.DONE), listOf(1L, 2L).map { dao.get(it)!!.status })
+        assertEquals(1, messages.count { it == "Altyazı alınamadı" }); assertTrue(dao.group("sub:1").isEmpty())
+        assertTrue(allArgs.any { ("--sub-langs" to "tr,tr-TR") in it && ("--write-auto-subs" to null) in it })
+    }
+
+    @Test fun `donusturme ayri sirada teker teker calisir`() = runBlocking {
+        val gate = CompletableDeferred<Unit>(); var now = 0; var most = 0
+        convert = { d -> now++; most = maxOf(most, now); gate.await(); now--; d.mkdirs(); d.resolve("sonuc.mp3").apply { writeText("ses") } }
+        val source = DownloadEntity(url = "u", pageUrl = "p", title = "Ders", fileName = "Ders.mp4", kind = MediaKind.VIDEO, transport = Transport.HTTP, fileUri = "content://x/1")
+        val jobs = listOf(Requests.convert(source, ConvertOptions()), Requests.convert(source, ConvertOptions(50L shl 20)))
+        assertEquals(listOf("Ders", "Ders (50,0 MB)"), jobs.map { it.fileName }); assertEquals(ConvertOptions(50L shl 20), ConvertOptions.fromJson(jobs[1].options)); assertEquals(ConvertOptions(), ConvertOptions.fromJson(jobs[0].options))
+        manager.enqueue(jobs); assertEquals(0 to 1, launches.get() to converting); assertTrue(manager.tray.value!!.convert)
+        manager.enqueue(listOf(item("a.png"))); assertEquals(1, launches.get()); assertFalse(manager.tray.value!!.convert)
+        val side = launch(Dispatchers.Default) { manager.runQueue(convert = true) }
+        withTimeout(5000) { while (manager.live.value.values.none { it.ratio && it.fraction == .5f }) delay(10) }
+        // Dönüştürme sürerken indirme beklemez ve süren dönüştürmeyi kuyruğa geri atmaz.
+        assertFalse(manager.runQueue()); assertEquals(DownloadStatus.DONE, dao.get(3)!!.status); assertEquals(DownloadStatus.RUNNING, dao.get(1)!!.status)
+        gate.complete(Unit); withTimeout(5000) { side.join() }
+        assertEquals(1, most); assertEquals("Ders.mp3", dao.get(1)!!.fileName); assertEquals(MediaKind.AUDIO, dao.get(1)!!.kind)
+        assertFalse(WorkDirs(tmp.root).of(1).exists())
     }
 
     @Test fun `analizdeki bilgi yeniden kullanilir ve bozuksa site bastan okunur`() = runBlocking {

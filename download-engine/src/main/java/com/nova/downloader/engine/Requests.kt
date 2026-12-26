@@ -4,6 +4,7 @@ import com.nova.downloader.core.AudioFormat
 import com.nova.downloader.core.Container
 import com.nova.downloader.core.FileItem
 import com.nova.downloader.core.FileTypes
+import com.nova.downloader.core.Format
 import com.nova.downloader.core.ImageItem
 import com.nova.downloader.core.MediaAnalysis
 import com.nova.downloader.core.MediaKind
@@ -17,8 +18,16 @@ import com.nova.downloader.database.DownloadEntity
 
 data class VideoChoice(
     val source: VideoSource, val quality: Quality?, val container: Container = Container.MP4, val audio: AudioFormat? = null,
-    val subtitles: List<String> = emptyList(), val autoSubtitles: Boolean = false, val subtitleFormat: SubtitleFormat = SubtitleFormat.SRT, val asMovie: Boolean = false
+    val subtitles: List<String> = emptyList(), val autoSubtitles: Boolean = false, val subtitleFormat: SubtitleFormat = SubtitleFormat.SRT, val asMovie: Boolean = false,
+    /** false: ayardaki altyazı dili bu videoda istenmiyor. */
+    val wish: Boolean = true, val clip: Clip? = null
 )
+
+/** Videonun indirilecek bölümü, saniye olarak; [end] boşsa sonuna kadar. */
+data class Clip(val start: Long, val end: Long?) {
+    /** Dosya adında iki nokta kullanılamaz. */
+    val label get() = "${Format.duration(start)}-${end?.let(Format::duration) ?: "son"}".replace(':', '.')
+}
 
 /** Ekranlardaki seçimleri merkezi kuyruğun kayıtlarına çevirir. */
 object Requests {
@@ -26,19 +35,28 @@ object Requests {
         val title = if (m.videos.size > 1 && c.source.label.isNotBlank()) "${m.title} - ${c.source.label}".takeIf { c.source.label != m.title } ?: m.title else m.title
         val label = if (c.audio != null) "ses" else c.quality?.label?.takeIf { c.quality.height > 0 && !c.quality.upTo }
         val template = if (label == null) listOf("[{kalite}]", "({kalite})", "{kalite}").fold(s.videoTemplate) { t, part -> t.replace(part, "") } else s.videoTemplate
-        val name = Names.apply(template, title, m.author, m.platform, label, c.source.playlistItem)
+        val name = Names.apply(template, title, m.author, m.platform, label, c.source.playlistItem).let { if (c.clip == null) it else Names.sanitize("$it (${c.clip.label})") }
         val kind = when { c.audio != null || m.kind == MediaKind.AUDIO -> MediaKind.AUDIO; c.asMovie -> MediaKind.MOVIE; else -> MediaKind.VIDEO }
-        // Doğrudan dosyadan ses çıkarmak dönüştürme gerektirir; bu iş yt-dlp + FFmpeg'e verilir.
-        val direct = c.source.transport == Transport.HTTP && c.audio == null
+        // Doğrudan dosyadan ses ya da bölüm çıkarmak dönüştürme gerektirir; bu iş yt-dlp + FFmpeg'e verilir.
+        val direct = c.source.transport == Transport.HTTP && c.audio == null && c.clip == null
+        val size = c.quality?.sizeBytes?.takeIf { c.audio == null && c.clip == null } ?: -1
         return DownloadEntity(
             url = c.quality?.directUrl?.takeIf { direct || c.source.transport == Transport.YTDLP } ?: c.source.url, pageUrl = m.pageUrl, title = title, fileName = name,
             folder = if (c.asMovie) Names.sanitize(m.title) else "", kind = kind, transport = if (direct) Transport.HTTP else Transport.YTDLP,
             thumbnail = c.source.thumbnail ?: m.thumbnail, platform = m.platform, quality = c.audio?.ext?.uppercase() ?: label, headers = headersToJson(c.source.headers),
             options = if (direct) "{}" else YtOptions(selector(c), c.container, c.audio, c.subtitles, c.autoSubtitles, c.subtitleFormat, c.source.playlistItem,
-                if (c.audio == null) c.quality?.sizeBytes ?: -1 else -1,
-                (c.source.track ?: title).takeIf { c.audio != null }, (c.source.artist ?: m.author).takeIf { c.audio != null }, (c.source.thumbnail ?: m.thumbnail).takeIf { c.audio != null }).toJson(),
-            totalBytes = c.quality?.sizeBytes?.takeIf { c.audio == null } ?: -1
+                size,
+                (c.source.track ?: title).takeIf { c.audio != null }, (c.source.artist ?: m.author).takeIf { c.audio != null }, (c.source.thumbnail ?: m.thumbnail).takeIf { c.audio != null },
+                s.subtitle.code.takeIf { it.isNotEmpty() && c.wish && c.audio == null && c.subtitles.isEmpty() }, c.clip?.start, c.clip?.end).toJson(),
+            totalBytes = size
         )
+    }
+
+    /** Telefondaki bir dosyadan yeni bir dosya üretme isteği; kaynak yerinde kalır. */
+    fun convert(d: DownloadEntity, o: ConvertOptions): DownloadEntity {
+        val stem = d.fileName.substringBeforeLast('.'); val size = o.targetBytes?.let(Format::bytes)
+        return DownloadEntity(url = d.fileUri!!, pageUrl = d.pageUrl, title = d.title, fileName = Names.sanitize(if (size == null) stem else "$stem ($size)"), folder = d.folder, kind = if (size == null) MediaKind.AUDIO else d.kind,
+            transport = Transport.CONVERT, thumbnail = d.thumbnail, platform = d.platform, quality = size ?: "MP3", headers = d.headers, options = o.toJson())
     }
 
     private fun selector(c: VideoChoice): String? {

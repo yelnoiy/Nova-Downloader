@@ -25,6 +25,10 @@ enum class ErrorKind(val message: String, val retryable: Boolean = false) {
     DRM("Bu içerik DRM ile korunuyor. Zembil korumalı içerikleri indirmez."),
     CORRUPT("İnen dosya eksik veya bozuk.", true),
     CHANGED("Dosya sunucuda değişmiş; indirme baştan başlatılıyor.", true),
+    MISSING("Kaynak dosya bulunamadı. Silinmiş ya da taşınmış olabilir."),
+    NO_AUDIO("Bu videoda ses yok."),
+    TOO_LONG("Bu video seçtiğin boyuta sığmayacak kadar uzun. Daha büyük bir boyut seç."),
+    CONVERT("Dosya dönüştürülemedi. Bozuk ya da desteklenmeyen bir biçimde olabilir."),
     UNKNOWN("Beklenmeyen bir hata oluştu.")
 }
 

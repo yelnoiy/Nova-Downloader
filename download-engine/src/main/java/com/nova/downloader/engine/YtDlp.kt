@@ -63,7 +63,7 @@ interface YtDlp {
 }
 
 @Singleton
-class AndroidYtDlp @Inject constructor(@ApplicationContext private val context: Context) : YtDlp {
+class AndroidYtDlp @Inject constructor(@ApplicationContext private val context: Context) : YtDlp, FfmpegTool {
     private val init = Mutex()
     private var ready = false
     private val running = MutableStateFlow(0)
@@ -71,6 +71,7 @@ class AndroidYtDlp @Inject constructor(@ApplicationContext private val context: 
     private val prefs by lazy { context.getSharedPreferences("ytdlp", Context.MODE_PRIVATE) }
 
     override suspend fun prepare() = ensureReady()
+    override suspend fun ffmpeg(): FfmpegTool.Binary { ensureReady(); return FfmpegTool.Binary("$native/libffmpeg.so", env) }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val spareLock = Any()
@@ -198,13 +199,20 @@ data class YtOptions(
     val playlistItem: Int? = null,
     val sizeHint: Long = -1,
     /** MP3 etiketine yazılacaklar. */
-    val track: String? = null, val artist: String? = null, val cover: String? = null
+    val track: String? = null, val artist: String? = null, val cover: String? = null,
+    /** Ayardaki altyazı dili: varsa iner, yoksa indirme etkilenmez. */
+    val wish: String? = null,
+    /** Yalnızca bu saniyeler arası iner. */
+    val start: Long? = null, val end: Long? = null
 ) {
+    val clipped get() = start != null || end != null
+
     fun toJson(): String = JSONObject()
         .put("selector", selector ?: JSONObject.NULL).put("container", container.name).put("audio", audio?.name ?: JSONObject.NULL)
         .put("subs", JSONArray(subtitles)).put("autoSubs", autoSubtitles).put("subFormat", subtitleFormat.name)
         .put("item", playlistItem ?: JSONObject.NULL).put("size", sizeHint)
-        .putOpt("track", track).putOpt("artist", artist).putOpt("cover", cover).toString()
+        .putOpt("track", track).putOpt("artist", artist).putOpt("cover", cover)
+        .putOpt("wish", wish).putOpt("start", start).putOpt("end", end).toString()
 
     companion object {
         fun fromJson(s: String): YtOptions = JSONObject(s).let { o ->
@@ -217,7 +225,8 @@ data class YtOptions(
                 subtitleFormat = SubtitleFormat.valueOf(o.optString("subFormat", "SRT")),
                 playlistItem = if (o.isNull("item")) null else o.getInt("item"),
                 sizeHint = o.optLong("size", -1),
-                track = o.optString("track").ifEmpty { null }, artist = o.optString("artist").ifEmpty { null }, cover = o.optString("cover").ifEmpty { null }
+                track = o.optString("track").ifEmpty { null }, artist = o.optString("artist").ifEmpty { null }, cover = o.optString("cover").ifEmpty { null },
+                wish = o.optString("wish").ifEmpty { null }, start = o.optLong("start", -1).takeIf { it >= 0 }, end = o.optLong("end", -1).takeIf { it >= 0 }
             )
         }
     }
@@ -283,10 +292,35 @@ class YtDlpTask @Inject constructor(private val yt: YtDlp, private val cookies: 
         val files = dir.listFiles().orEmpty().filter { it.isFile && it.length() > 0 && FileTypes.extOf(it.name).let { e -> e !in setOf("part", "ytdl", "temp", "") } }
         val media = files.filter { FileTypes.extOf(it.name) in FileTypes.video + FileTypes.audio }.maxByOrNull { it.length() }
             ?: throw NovaException(ErrorKind.UNSUPPORTED, "İndirme bitti ama medya dosyası oluşmadı.")
-        return listOf(media) + files.filter { FileTypes.extOf(it.name) in setOf("srt", "vtt") }
+        return listOf(media) + subtitles(url, headers, opt, dir, infos.find(url, opt.playlistItem) ?: File(dir, INFO).takeIf { it.isFile })
+    }
+
+    /** Altyazı videodan sonra ayrıca istenir: site altyazıyı vermezse inmiş video boşa gitmez. */
+    private suspend fun subtitles(url: String, headers: Map<String, String>, opt: YtOptions, dir: File, info: File?): List<File> {
+        if (!opt.wantsSubtitles) return emptyList()
+        fun found() = dir.listFiles().orEmpty().filter { it.length() > 0 && FileTypes.extOf(it.name) in setOf("srt", "vtt") }.sortedBy { it.name.length }
+        try { cookies.use(url) { yt.run(url, subtitleArgs(headers, opt, dir, it, info)) } } catch (e: NovaException) { /* Bulunan altyazılar yine de kullanılır. */ }
+        val files = if (opt.subtitles.isEmpty()) found().take(1) else found()
+        if (opt.clipped) files.forEach { f -> runCatching { Subtitles.clip(f, opt.start ?: 0, opt.end) }.onFailure { f.delete() } }
+        return files.filter { it.exists() }
     }
 
     companion object {
+        private const val INFO = "media.info.json"
+        private val YtOptions.wantsSubtitles get() = audio == null && (subtitles.isNotEmpty() || wish != null)
+
+        fun subtitleArgs(headers: Map<String, String>, opt: YtOptions, dir: File, cookieFile: File?, info: File?): List<Pair<String, String?>> = buildList {
+            add("--skip-download" to null); add("--write-subs" to null)
+            if (opt.autoSubtitles || opt.subtitles.isEmpty()) add("--write-auto-subs" to null)
+            add("--sub-langs" to (opt.subtitles.ifEmpty { opt.wish!!.let { listOf(it, "$it-${it.uppercase()}") + if (it == "en") listOf("en-US", "en-GB") else emptyList() } }).joinToString(","))
+            add("--convert-subs" to opt.subtitleFormat.ext)
+            add("-o" to File(dir, "media.%(ext)s").path)
+            if (opt.playlistItem != null) add("--playlist-items" to opt.playlistItem.toString()) else { add("--no-playlist" to null); add("--playlist-items" to "1") }
+            headers.forEach { (k, v) -> add("--add-headers" to "$k:$v") }
+            cookieFile?.let { add("--cookies" to it.path) }
+            info?.let { add("--load-info-json" to it.path) }
+        }
+
         fun args(
             headers: Map<String, String>, opt: YtOptions, dir: File, connections: Int, retries: Int, speedLimit: Long, cookieFile: File?, info: File? = null
         ): List<Pair<String, String?>> = buildList {
@@ -302,16 +336,14 @@ class YtDlpTask @Inject constructor(private val yt: YtDlp, private val cookies: 
             headers.forEach { (k, v) -> add("--add-headers" to "$k:$v") }
             cookieFile?.let { add("--cookies" to it.path) }
             info?.let { add("--load-info-json" to it.path) }
+            // Altyazı için site ikinci kez okunmasın.
+            if (info == null && opt.wantsSubtitles) add("--write-info-json" to null)
+            if (opt.clipped) add("--download-sections" to "*${opt.start ?: 0}-${opt.end ?: "inf"}")
             if (opt.audio != null) {
                 add("-f" to "ba/b"); add("-x" to null); add("--audio-format" to opt.audio.ext); add("--audio-quality" to "0")
             } else {
                 add("-f" to (opt.selector ?: "bv*+ba/b"))
                 add("--merge-output-format" to opt.container.ext); add("--remux-video" to opt.container.ext)
-                if (opt.subtitles.isNotEmpty()) {
-                    add("--write-subs" to null)
-                    if (opt.autoSubtitles) add("--write-auto-subs" to null)
-                    add("--sub-langs" to opt.subtitles.joinToString(",")); add("--convert-subs" to opt.subtitleFormat.ext)
-                }
             }
         }
     }

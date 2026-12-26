@@ -11,11 +11,13 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.nova.downloader.core.Accent
 import com.nova.downloader.core.BulkQuality
 import com.nova.downloader.core.NetworkPolicy
 import com.nova.downloader.core.NovaSettings
 import com.nova.downloader.core.SearchEngine
 import com.nova.downloader.core.SettingsRepository
+import com.nova.downloader.core.SubtitleLang
 import com.nova.downloader.core.ThemeMode
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.Flow
@@ -37,6 +39,7 @@ class DataStoreSettings @Inject constructor(@ApplicationContext private val cont
         val skipped = intPreferencesKey("skippedVersion"); val history = booleanPreferencesKey("keepHistory")
         val imageFolder = stringPreferencesKey("imageFolderUri"); val imageFolderL = stringPreferencesKey("imageFolderLabel"); val search = stringPreferencesKey("searchEngine")
         val quick = stringPreferencesKey("quickQuality"); val glass = booleanPreferencesKey("glass")
+        val subtitle = stringPreferencesKey("subtitle"); val accent = stringPreferencesKey("accent")
     }
 
     override val settings: Flow<NovaSettings> = context.store.data.map(::read).distinctUntilChanged()
@@ -49,6 +52,7 @@ class DataStoreSettings @Inject constructor(@ApplicationContext private val cont
             p[K.videoT] = s.videoTemplate; p[K.imageT] = s.imageTemplate; p[K.folder] = s.folderUri; p[K.folderL] = s.folderLabel
             p[K.sessions] = s.useSessions; p[K.clip] = s.clipboardWatch; p[K.update] = s.autoUpdate; p[K.skipped] = s.skippedVersion; p[K.history] = s.keepHistory
             p[K.imageFolder] = s.imageFolderUri; p[K.imageFolderL] = s.imageFolderLabel; p[K.search] = s.search.name; p[K.quick] = s.quickQuality.name; p[K.glass] = s.glass
+            p[K.subtitle] = s.subtitle.name; p[K.accent] = s.accent.name
         }
     }
 
@@ -60,7 +64,8 @@ class DataStoreSettings @Inject constructor(@ApplicationContext private val cont
             p[K.imageT] ?: d.imageTemplate, p[K.folder] ?: d.folderUri, p[K.folderL] ?: d.folderLabel, p[K.sessions] ?: d.useSessions,
             p[K.clip] ?: d.clipboardWatch, p[K.update] ?: d.autoUpdate, p[K.skipped] ?: d.skippedVersion, p[K.history] ?: d.keepHistory,
             p[K.imageFolder] ?: d.imageFolderUri, p[K.imageFolderL] ?: d.imageFolderLabel, SearchEngine.entries.firstOrNull { it.name == p[K.search] } ?: d.search,
-            BulkQuality.entries.firstOrNull { it.name == p[K.quick] } ?: d.quickQuality, p[K.glass] ?: d.glass
+            BulkQuality.entries.firstOrNull { it.name == p[K.quick] } ?: d.quickQuality, p[K.glass] ?: d.glass,
+            SubtitleLang.entries.firstOrNull { it.name == p[K.subtitle] } ?: d.subtitle, Accent.entries.firstOrNull { it.name == p[K.accent] } ?: d.accent
         )
     }
 }

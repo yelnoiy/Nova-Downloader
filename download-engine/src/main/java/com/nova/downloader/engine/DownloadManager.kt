@@ -37,26 +37,33 @@ import javax.inject.Singleton
 data class LiveProgress(
     val done: Long, val total: Long, val speed: Long = 0, val processing: Boolean = false,
     /** Doluysa ilerleme bayt değil adettir (ZIP paketleri). */
-    val bytes: Long? = null
+    val bytes: Long? = null,
+    /** Dönüştürme: ilerleme bayt değil bindelik orandır. */
+    val ratio: Boolean = false
 ) {
     val fraction: Float? get() = if (total > 0) (done.toFloat() / total).coerceIn(0f, 1f) else null
-    val etaSec: Long? get() = if (bytes == null && total > 0 && speed > 0) (total - done).coerceAtLeast(0) / speed else null
+    val etaSec: Long? get() = if (bytes == null && !ratio && total > 0 && speed > 0) (total - done).coerceAtLeast(0) / speed else null
 }
 
 /** Son istenen indirmelerin özeti: ekranda "3/5 iniyor", bitince "5 dosya indirildi" olarak görünür. */
-data class Tray(val pending: Set<Long>, val done: Int = 0, val failed: Int = 0, val name: String = "") {
+data class Tray(val pending: Set<Long>, val done: Int = 0, val failed: Int = 0, val name: String = "", /** Hepsi telefondaki dosyaların dönüştürülmesi. */ val convert: Boolean = false) {
     val total get() = pending.size + done + failed
     val finished get() = pending.isEmpty()
 }
 
 /** Kuyruğu arka planda çalıştıracak mekanizma (WorkManager). */
-interface QueueLauncher { fun launch() }
+interface QueueLauncher {
+    fun launch()
+    /** Ağ gerektirmeyen dönüştürme kuyruğu. */
+    fun launchConvert() {}
+}
 
 interface Connectivity { fun online(): Boolean }
 
 /** Görev bittiğinde bildirim gösterir. */
 interface DownloadEvents {
-    fun done(item: DownloadEntity)
+    /** [note]: dosya hazır ama kullanıcının bilmesi gereken bir eksik var. */
+    fun done(item: DownloadEntity, note: String? = null)
     fun failed(item: DownloadEntity, message: String)
 }
 
@@ -79,12 +86,19 @@ class DownloadManager @Inject constructor(
     private val launcher: QueueLauncher,
     private val connectivity: Connectivity,
     private val events: DownloadEvents,
-    private val tagger: AudioTagger
+    private val tagger: AudioTagger,
+    private val converter: Converter
 ) {
-    private val jobs = ConcurrentHashMap<Long, Job>()
-    private val signal = Channel<Unit>(Channel.CONFLATED)
+    /** Dönüştürmeler ağ beklemesin ve indirmelere takılmasın diye ayrı sırada, teker teker çalışır. */
+    private class Lane(val convert: Boolean) {
+        val jobs = ConcurrentHashMap<Long, Job>()
+        val signal = Channel<Unit>(Channel.CONFLATED)
+        @Volatile var looping = false
+    }
+    private val lanes = listOf(Lane(false), Lane(true))
     private val gate = Mutex()
-    @Volatile private var looping = false
+    private suspend fun stop(id: Long) = lanes.forEach { it.jobs[id]?.cancelAndJoin() }
+    private fun wake() = lanes.forEach { it.signal.trySend(Unit) }
 
     private val _live = MutableStateFlow<Map<Long, LiveProgress>>(emptyMap())
     val live: StateFlow<Map<Long, LiveProgress>> = _live
@@ -100,28 +114,30 @@ class DownloadManager @Inject constructor(
     suspend fun enqueue(items: List<DownloadEntity>) {
         if (items.isEmpty()) return
         val ids = dao.insert(items)
-        _tray.update { t -> if (t == null || t.finished) Tray(ids.toSet()) else t.copy(pending = t.pending + ids) }
+        _tray.update { t -> items.all { it.transport == Transport.CONVERT }.let { c -> if (t == null || t.finished) Tray(ids.toSet(), convert = c) else t.copy(pending = t.pending + ids, convert = t.convert && c) } }
         kick()
     }
 
     /** Döngü çalışıyorsa uyandırır, çalışmıyorsa arka plan işini başlatır. */
-    suspend fun kick() = gate.withLock { if (looping) signal.trySend(Unit) else launcher.launch() }
+    suspend fun kick() = gate.withLock {
+        lanes.forEach { l -> if (l.looping) l.signal.trySend(Unit) else if (dao.queued(l.convert) > 0) { if (l.convert) launcher.launchConvert() else launcher.launch() } }
+    }
 
     suspend fun pause(id: Long) {
         // Önce durum yazılır; iptal edilen görev kendini yeniden kuyruğa koymaz.
         dao.setStatus(id, DownloadStatus.PAUSED)
-        jobs[id]?.cancelAndJoin()
+        stop(id)
         settle(id)
-        signal.trySend(Unit)
+        wake()
     }
 
     suspend fun resume(id: Long) { dao.setStatus(id, DownloadStatus.QUEUED); kick() }
 
     suspend fun pauseAll() {
         dao.moveAll(listOf(DownloadStatus.QUEUED, DownloadStatus.RUNNING, DownloadStatus.PROCESSING), DownloadStatus.PAUSED)
-        jobs.values.toList().forEach { it.cancelAndJoin() }
+        lanes.flatMap { it.jobs.values }.forEach { it.cancelAndJoin() }
         _tray.value?.pending?.forEach { settle(it) }
-        signal.trySend(Unit)
+        wake()
     }
 
     suspend fun resumeAll() { dao.moveAll(listOf(DownloadStatus.PAUSED), DownloadStatus.QUEUED); kick() }
@@ -129,11 +145,11 @@ class DownloadManager @Inject constructor(
     /** İndirmeyi ve yarım dosyalarını siler. */
     suspend fun cancel(id: Long) {
         dao.setStatus(id, DownloadStatus.PAUSED)
-        jobs[id]?.cancelAndJoin()
+        stop(id)
         dao.delete(listOf(id))
         settle(id)
         withContext(Dispatchers.IO) { dirs.of(id).deleteRecursively() }
-        signal.trySend(Unit)
+        wake()
     }
 
     suspend fun prioritize(id: Long) {
@@ -148,9 +164,8 @@ class DownloadManager @Inject constructor(
 
     /** Uygulama kapanınca yarıda kalanları toparlar. */
     suspend fun recover() {
-        if (looping) return
-        if (dao.runningIds().isNotEmpty()) dao.moveAll(listOf(DownloadStatus.RUNNING, DownloadStatus.PROCESSING), interrupted())
-        if (dao.observeQueuedCount().first() > 0) kick()
+        lanes.filter { !it.looping }.forEach { if (dao.runningIds(it.convert).isNotEmpty()) dao.moveRunning(interrupted(), it.convert) }
+        kick()
     }
 
     /** Hiçbir kayda ait olmayan yarım dosyaları siler; dönen değer boşaltılan bayttır. */
@@ -167,33 +182,35 @@ class DownloadManager @Inject constructor(
     private suspend fun interrupted() = if (settings.settings.first().autoResume) DownloadStatus.QUEUED else DownloadStatus.PAUSED
 
     /** Kuyruk boşalana kadar çalışır. true: ağ yüzünden bekleyen iş var, daha sonra yeniden çağrılmalı. */
-    suspend fun runQueue(): Boolean {
-        gate.withLock { if (looping) return false; looping = true }
+    suspend fun runQueue(convert: Boolean = false): Boolean {
+        val lane = lanes.first { it.convert == convert }
+        val jobs = lane.jobs
+        gate.withLock { if (lane.looping) return false; lane.looping = true }
         val waiting = ConcurrentHashMap.newKeySet<Long>()
         try {
-            if (dao.runningIds().isNotEmpty()) dao.moveAll(listOf(DownloadStatus.RUNNING, DownloadStatus.PROCESSING), interrupted())
+            if (dao.runningIds(convert).isNotEmpty()) dao.moveRunning(interrupted(), convert)
             supervisorScope {
                 val watcher = launch {
-                    settings.settings.collect { limiter.bytesPerSecond = it.speedLimit; signal.trySend(Unit) }
+                    settings.settings.collect { limiter.bytesPerSecond = it.speedLimit; lane.signal.trySend(Unit) }
                 }
                 while (true) {
                     val s = settings.settings.first()
-                    while (jobs.size < imageSlots(s)) {
-                        val next = dao.next(jobs.keys.toList() + waiting) ?: break
+                    while (jobs.size < if (convert) 1 else imageSlots(s)) {
+                        val next = dao.next(jobs.keys.toList() + waiting, convert) ?: break
                         if (next.kind != MediaKind.IMAGE && jobs.size >= s.maxConcurrent) break
                         dao.setStatus(next.id, DownloadStatus.RUNNING)
-                        start(next, s, waiting)
+                        start(next, s, waiting, lane)
                     }
                     val finished = gate.withLock {
-                        (jobs.isEmpty() && dao.next(waiting.toList()) == null).also { if (it) looping = false }
+                        (jobs.isEmpty() && dao.next(waiting.toList(), convert) == null).also { if (it) lane.looping = false }
                     }
                     if (finished) break
-                    signal.receive()
+                    lane.signal.receive()
                 }
                 watcher.cancel()
             }
         } finally {
-            withContext(NonCancellable) { gate.withLock { looping = false } }
+            withContext(NonCancellable) { gate.withLock { lane.looping = false } }
         }
         return waiting.isNotEmpty()
     }
@@ -201,7 +218,7 @@ class DownloadManager @Inject constructor(
     /** Görseller küçüktür; zamanın çoğu bağlantı beklemekle geçtiği için iki katı birlikte iner. 1 seçildiyse sıra bozulmaz. */
     private fun imageSlots(s: NovaSettings) = if (s.maxConcurrent > 1) (s.maxConcurrent * 2).coerceAtMost(10) else 1
 
-    private fun CoroutineScope.start(item: DownloadEntity, s: NovaSettings, waiting: MutableSet<Long>) {
+    private fun CoroutineScope.start(item: DownloadEntity, s: NovaSettings, waiting: MutableSet<Long>, lane: Lane) {
         val job = launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
             try {
                 execute(item, s)
@@ -224,12 +241,12 @@ class DownloadManager @Inject constructor(
                     events.failed(item, message)
                 }
             } finally {
-                jobs.remove(item.id)
+                lane.jobs.remove(item.id)
                 _live.update { it - item.id }
-                signal.trySend(Unit)
+                lane.signal.trySend(Unit)
             }
         }
-        jobs[item.id] = job
+        lane.jobs[item.id] = job
         job.start()
     }
 
@@ -240,10 +257,11 @@ class DownloadManager @Inject constructor(
         fun show(p: LiveProgress) { latest = p; _live.update { it + (item.id to p) } }
         show(latest)
         val saver = launch {
-            while (true) { delay(2000); latest.let { if (it.bytes == null) dao.setProgress(item.id, it.done, it.total) } }
+            while (true) { delay(2000); latest.let { if (it.bytes == null && !it.ratio) dao.setProgress(item.id, it.done, it.total) } }
         }
         try {
             val files: List<File>
+            var note: String? = null
             var name = item.fileName
             when (item.transport) {
                 Transport.HTTP -> {
@@ -256,30 +274,43 @@ class DownloadManager @Inject constructor(
                     files = listOf(target)
                 }
                 Transport.YTDLP -> {
-                    val share = if (s.speedLimit > 0) (s.speedLimit / jobs.size.coerceAtLeast(1)).coerceAtLeast(1024) else 0
-                    files = yt.download(item.url, headersFrom(item.headers), YtOptions.fromJson(item.options), dir, s.connections, s.maxRetries, share) { d, t, p ->
+                    val share = if (s.speedLimit > 0) (s.speedLimit / lanes[0].jobs.size.coerceAtLeast(1)).coerceAtLeast(1024) else 0
+                    val o = YtOptions.fromJson(item.options)
+                    files = yt.download(item.url, headersFrom(item.headers), o, dir, s.connections, s.maxRetries, share) { d, t, p ->
                         show(LiveProgress(d, t, if (p) 0 else meter.speed(d), p))
                     }
                     name = "$name.${FileTypes.extOf(files[0].name)}"
-                    if (name.endsWith(".mp3")) YtOptions.fromJson(item.options).let { o -> show(latest.copy(processing = true, speed = 0)); tagger.tag(files[0], o.track, o.artist, o.cover, headersFrom(item.headers)) }
+                    if (name.endsWith(".mp3")) { show(latest.copy(processing = true, speed = 0)); tagger.tag(files[0], o.track, o.artist, o.cover, headersFrom(item.headers)) }
+                    if (o.subtitles.isNotEmpty() && files.size == 1) note = "Altyazı alınamadı"
                 }
                 Transport.BUNDLE -> {
                     files = listOf(bundle.download(BundleTask.fromJson(item.options), dir, s.maxRetries) { d, t, b -> show(LiveProgress(d, t, meter.speed(b), bytes = b)) })
                     name = "$name.zip"
                 }
+                Transport.CONVERT -> {
+                    val o = ConvertOptions.fromJson(item.options)
+                    show(LiveProgress(0, 1000, ratio = true))
+                    files = listOf(converter.convert(item.url, o, dir) { f -> show(LiveProgress((f * 1000).toLong(), 1000, ratio = true)) })
+                    name = "$name.${files[0].extension}"
+                    if (o.targetBytes == null) tagger.tag(files[0], item.title, null, item.thumbnail, headersFrom(item.headers))
+                }
             }
             saver.cancel()
             dao.setStatus(item.id, DownloadStatus.PROCESSING)
             show(latest.copy(processing = true, speed = 0))
-            finish(item, files, name, s)
+            finish(item, files, name, s, note)
             withContext(Dispatchers.IO) { dir.deleteRecursively() }
         } finally {
             saver.cancel()
-            withContext(NonCancellable) { latest.let { if (it.bytes == null && it.total != 0L) dao.setProgressIfActive(item.id, it) } }
+            withContext(NonCancellable) {
+                latest.let { if (it.bytes == null && !it.ratio && it.total != 0L) dao.setProgressIfActive(item.id, it) }
+                // Dönüştürme kaldığı yerden sürmez; videonun geçici kopyası yer kaplamasın.
+                if (item.transport == Transport.CONVERT) withContext(Dispatchers.IO) { dir.deleteRecursively() }
+            }
         }
     }
 
-    private suspend fun finish(item: DownloadEntity, files: List<File>, name: String, s: NovaSettings) {
+    private suspend fun finish(item: DownloadEntity, files: List<File>, name: String, s: NovaSettings, note: String?) {
         val kind = when {
             item.transport == Transport.BUNDLE -> MediaKind.GALLERY
             FileTypes.kindOf(FileTypes.extOf(name)) == MediaKind.AUDIO -> MediaKind.AUDIO
@@ -302,7 +333,7 @@ class DownloadManager @Inject constructor(
                 )))
             }.onFailure { if (it is CancellationException) throw it }
         }
-        events.done(item.copy(fileName = main.name, fileUri = main.uri, totalBytes = main.size, kind = kind, status = DownloadStatus.DONE))
+        events.done(item.copy(fileName = main.name, fileUri = main.uri, totalBytes = main.size, kind = kind, status = DownloadStatus.DONE), note)
     }
 }
 

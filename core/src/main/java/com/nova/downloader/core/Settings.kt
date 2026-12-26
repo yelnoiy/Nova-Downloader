@@ -15,6 +15,15 @@ enum class SearchEngine(val label: String, val url: String) {
 /** Kaliteler tek tek sorulmadan indirilirken istenen üst sınır. */
 enum class BulkQuality(val label: String, val height: Int) { BEST("En iyi", Int.MAX_VALUE), P1080("1080p", 1080), P720("720p", 720), P480("480p", 480), AUDIO("Ses (MP3)", 0) }
 
+/** Videoyla birlikte sormadan indirilecek altyazının dili. */
+enum class SubtitleLang(val label: String, val code: String) {
+    NONE("Kapalı", ""), TR("Türkçe", "tr"), EN("İngilizce", "en"), DE("Almanca", "de"), FR("Fransızca", "fr"), ES("İspanyolca", "es"), AR("Arapça", "ar"), RU("Rusça", "ru");
+    fun matches(lang: String) = this != NONE && (lang == code || lang.startsWith("$code-"))
+}
+
+/** Uygulamanın rengi. Duvar kâğıdı seçeneği Android 12 ve sonrasında vardır. */
+enum class Accent(val label: String) { NAR("Nar"), DENIZ("Deniz"), ORMAN("Orman"), MURDUM("Mürdüm"), KEHRIBAR("Kehribar"), WALLPAPER("Duvar kâğıdı") }
+
 data class NovaSettings(
     val maxConcurrent: Int = 3,
     val connections: Int = 8,
@@ -43,7 +52,9 @@ data class NovaSettings(
     /** Paylaş menüsünden uygulama açılmadan inenlerin kalitesi. */
     val quickQuality: BulkQuality = BulkQuality.BEST,
     /** Çubukların arkasındaki içeriği büken cam görünümü. */
-    val glass: Boolean = true
+    val glass: Boolean = true,
+    val subtitle: SubtitleLang = SubtitleLang.NONE,
+    val accent: Accent = Accent.NAR
 ) {
     /** Bu türün kaydedileceği seçili klasör; boşsa İndirilenler/Zembil. */
     fun folderFor(kind: MediaKind) = if (kind == MediaKind.IMAGE || kind == MediaKind.GALLERY) imageFolderUri.ifEmpty { folderUri } else folderUri

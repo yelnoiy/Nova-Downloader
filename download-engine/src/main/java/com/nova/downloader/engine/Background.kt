@@ -28,6 +28,7 @@ import androidx.work.WorkerParameters
 import com.nova.downloader.core.Format
 import com.nova.downloader.core.NetworkPolicy
 import com.nova.downloader.core.SettingsRepository
+import com.nova.downloader.core.Transport
 import com.nova.downloader.database.DownloadEntity
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
@@ -73,6 +74,11 @@ class WorkLauncher @Inject constructor(@ApplicationContext private val context: 
             .setConstraints(Constraints.Builder().setRequiredNetworkType(network).build()).build()
         WorkManager.getInstance(context).enqueueUniqueWork("nova-kuyruk", ExistingWorkPolicy.REPLACE, work)
     }
+
+    override fun launchConvert() {
+        val work = OneTimeWorkRequestBuilder<ConvertWorker>().setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST).build()
+        WorkManager.getInstance(context).enqueueUniqueWork("nova-donustur", ExistingWorkPolicy.REPLACE, work)
+    }
 }
 
 @HiltWorker
@@ -90,12 +96,28 @@ class QueueWorker @AssistedInject constructor(
             var last = emptyMap<Long, LiveProgress>()
             while (foreground) {
                 delay(1000)
-                val now = manager.live.value
+                val now = manager.live.value.filterValues { !it.ratio }
                 if (now != last) { last = now; notices.updateForeground(now) }
             }
         }
         val waiting = try { manager.runQueue() } finally { ticker.cancel() }
         if (waiting) Result.retry() else Result.success()
+    }
+}
+
+/** Telefondaki dosyaları MP3'e çevirir ya da küçültür; internet gerektirmez. */
+@HiltWorker
+class ConvertWorker @AssistedInject constructor(
+    @Assisted context: Context, @Assisted params: WorkerParameters,
+    private val manager: DownloadManager, private val notices: Notices
+) : CoroutineWorker(context, params) {
+    override suspend fun getForegroundInfo() = notices.converting(null)
+
+    override suspend fun doWork(): Result = coroutineScope {
+        val foreground = runCatching { setForeground(getForegroundInfo()) }.isSuccess
+        val ticker = launch { while (foreground) { delay(1000); notices.updateConverting(manager.live.value.values.firstOrNull { it.ratio }?.fraction) } }
+        try { manager.runQueue(convert = true) } finally { ticker.cancel() }
+        Result.success()
     }
 }
 
@@ -130,8 +152,14 @@ class Notices @Inject constructor(@ApplicationContext private val context: Conte
             .build()
     }
 
-    override fun done(item: DownloadEntity) { if (showDone) result(item, "İndirildi", item.fileName) }
-    override fun failed(item: DownloadEntity, message: String) = result(item, "İndirilemedi: ${item.title}", message)
+    override fun done(item: DownloadEntity, note: String?) { if (showDone || note != null) result(item, if (item.transport == Transport.CONVERT) "Hazır" else "İndirildi", listOfNotNull(item.fileName, note).joinToString(" · ")) }
+    override fun failed(item: DownloadEntity, message: String) = result(item, "${if (item.transport == Transport.CONVERT) "Dönüştürülemedi" else "İndirilemedi"}: ${item.title}", message)
+
+    fun converting(fraction: Float?) = ForegroundInfo(CONVERT_ID, convertNotice(fraction), ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
+    fun updateConverting(fraction: Float?) = post(CONVERT_ID, convertNotice(fraction))
+    private fun convertNotice(f: Float?) = NotificationCompat.Builder(context, ACTIVE).setSmallIcon(R.drawable.ic_nova_notice).setContentTitle("Dosya dönüştürülüyor")
+        .setContentText(f?.let { "%${(it * 100).toInt()}" }).setProgress(100, ((f ?: 0f) * 100).toInt(), f == null || f == 0f).setOngoing(true).setOnlyAlertOnce(true).setContentIntent(open())
+        .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE).build()
 
     /** Paylaşılan bağlantı okunurken gösterilen bildirim. */
     fun reading() = ForegroundInfo(READING_ID, NotificationCompat.Builder(context, ACTIVE).setSmallIcon(R.drawable.ic_nova_notice).setContentTitle("Bağlantı okunuyor")
@@ -165,6 +193,7 @@ class Notices @Inject constructor(@ApplicationContext private val context: Conte
         private const val RESULT = "sonuc"
         private const val ACTIVE_ID = 1
         private const val READING_ID = 3
+        private const val CONVERT_ID = 4
     }
 }
 
