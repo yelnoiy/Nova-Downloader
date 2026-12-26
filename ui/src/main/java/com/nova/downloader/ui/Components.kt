@@ -61,13 +61,13 @@ val ControlShape = RoundedCornerShape(17.dp)
 
 @Composable
 fun Panel(modifier: Modifier = Modifier, onClick: (() -> Unit)? = null, padding: Dp = 16.dp, content: @Composable ColumnScope.() -> Unit) {
-    Column(modifier.clip(CardShape).background(nova.surface).then(if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier).padding(padding), content = content)
+    Column(modifier.glassCard(CardShape).then(if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier).padding(padding), content = content)
 }
 
 @Composable
 fun ScreenHeader(title: String, modifier: Modifier = Modifier, onBack: (() -> Unit)? = null, actions: @Composable RowScope.() -> Unit = {}) {
     Row(modifier.fillMaxWidth().heightIn(min = 64.dp), verticalAlignment = Alignment.CenterVertically) {
-        if (onBack != null) { IconBtn(NovaIcons.Back, "Geri", onBack, Modifier.background(nova.surface, CircleShape)); Spacer(Modifier.width(12.dp)) }
+        if (onBack != null) { IconBtn(NovaIcons.Back, "Geri", onBack, Modifier.glassCard(CircleShape)); Spacer(Modifier.width(12.dp)) }
         Text(title, Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.headlineMedium, color = nova.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
         actions()
     }
@@ -91,7 +91,7 @@ fun PrimaryButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifi
     val bg = if (hero) (if (active) Pistachio else Cream.copy(alpha = .14f)) else if (active) nova.accent else nova.raised
     val tint = if (hero) (if (active) Ink else Cream.copy(alpha = .75f)) else if (active) nova.onAccent else nova.muted
     Row(
-        modifier.graphicsLayer { scaleX = down; scaleY = down }.heightIn(min = 56.dp).clip(CircleShape).background(bg)
+        modifier.graphicsLayer { scaleX = down; scaleY = down }.heightIn(min = 56.dp).clip(CircleShape).background(bg).then(if (LocalGlass.current && active) Modifier.glassRim(CircleShape, .7f, .28f) else Modifier)
             .clickable(source, null, enabled && !loading, role = Role.Button, onClick = onClick).padding(horizontal = 18.dp, vertical = 14.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically
     ) {
@@ -104,7 +104,7 @@ fun PrimaryButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifi
 fun GhostButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, icon: ImageVector? = null, enabled: Boolean = true, danger: Boolean = false) {
     val color = if (!enabled) nova.muted else if (danger) nova.error else nova.text
     Row(
-        modifier.heightIn(min = 48.dp).clip(CircleShape).background(nova.raised)
+        modifier.heightIn(min = 48.dp).glassCard(CircleShape, nova.raised)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick).padding(horizontal = 18.dp, vertical = 10.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically
     ) {
@@ -125,7 +125,7 @@ fun IconBtn(icon: ImageVector, label: String, onClick: () -> Unit, modifier: Mod
 
 @Composable
 fun UrlField(value: String, onChange: (String) -> Unit, onPaste: () -> Unit, onGo: () -> Unit, modifier: Modifier = Modifier, hint: String = "Bağlantıyı buraya yapıştır") {
-    Row(modifier.fillMaxWidth().heightIn(min = 60.dp).clip(RoundedCornerShape(22.dp)).background(nova.surface).padding(start = 18.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(modifier.fillMaxWidth().heightIn(min = 60.dp).glassCard(RoundedCornerShape(22.dp)).padding(start = 18.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         Icon(NovaIcons.Link, null, Modifier.size(20.dp), nova.muted)
         BasicTextField(
             value, onChange, Modifier.weight(1f).padding(horizontal = 10.dp, vertical = 14.dp).semantics { contentDescription = "Bağlantı" },
@@ -141,7 +141,7 @@ fun UrlField(value: String, onChange: (String) -> Unit, onPaste: () -> Unit, onG
 fun Pill(text: String, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier, icon: ImageVector? = null) {
     val bg by animateColorAsState(if (selected) nova.accent else nova.raised, label = "seçim")
     val fg = if (selected) nova.onAccent else nova.muted
-    Row(modifier.heightIn(min = 42.dp).clip(CircleShape).background(bg)
+    Row(modifier.heightIn(min = 42.dp).then(if (selected && LocalGlass.current) Modifier.clip(CircleShape).background(bg).glassRim(CircleShape, .7f, .28f) else Modifier.glassCard(CircleShape, bg))
         .selectable(selected, role = Role.RadioButton, onClick = onClick).padding(horizontal = 16.dp, vertical = 9.dp),
         horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
         icon?.let { Icon(it, null, Modifier.size(16.dp), fg) }
@@ -154,7 +154,7 @@ fun Pill(text: String, selected: Boolean, onClick: () -> Unit, modifier: Modifie
 fun Segments(options: List<String>, selected: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier) {
     val at by animateFloatAsState(selected.toFloat(), tween(260), label = "sekme")
     val pill = nova.accent
-    Row(modifier.fillMaxWidth().clip(CircleShape).background(nova.surface).padding(5.dp).drawBehind {
+    Row(modifier.fillMaxWidth().glassCard(CircleShape).padding(5.dp).drawBehind {
         val w = size.width / options.size
         drawRoundRect(pill, Offset(w * at, 0f), Size(w, size.height), CornerRadius(size.height / 2))
     }) {

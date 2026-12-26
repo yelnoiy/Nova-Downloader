@@ -111,7 +111,7 @@ fun ImageScreen(
     var url by rememberSaveable { mutableStateOf("") }
     val context = LocalContext.current
     val loading = state is AnalysisState.Loading
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 8.dp + LocalBottomSpace.current), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         item { ScreenHeader("Görsel ara", onBack = onClear) }
         item {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -154,8 +154,8 @@ private fun GalleryView(g: Gallery, onClear: () -> Unit, onDownload: (MediaAnaly
         m.images.indices.filter { i -> i !in g.duplicates && !(hideSmall && m.images[i].let { (it.width ?: 999) < 200 || (it.height ?: 999) < 200 }) }
     }
     val chosen = picked.filter { it in shown }.sorted()
-    Column(Modifier.fillMaxSize()) {
-        LazyVerticalStaggeredGrid(StaggeredGridCells.Adaptive(150.dp), Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp), verticalItemSpacing = 8.dp, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    Box(Modifier.fillMaxSize()) {
+        LazyVerticalStaggeredGrid(StaggeredGridCells.Adaptive(150.dp), Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 112.dp + LocalBottomSpace.current), verticalItemSpacing = 8.dp, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             item(span = StaggeredGridItemSpan.FullLine) {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(bottom = 6.dp)) {
                     ScreenHeader("Görselleri seç", onBack = onClear)
@@ -192,7 +192,7 @@ private fun GalleryView(g: Gallery, onClear: () -> Unit, onDownload: (MediaAnaly
                 }
             }
         }
-        Column(Modifier.fillMaxWidth().background(nova.bg).padding(horizontal = 16.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().bottomFade().padding(bottom = LocalBottomSpace.current).padding(horizontal = 16.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             if (chosen.isEmpty()) Text("Seçmek için dokun, büyütmek için basılı tut.", style = MaterialTheme.typography.bodySmall, color = nova.muted)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 val size = chosen.mapNotNull { m.images[it].sizeBytes }.takeIf { it.size == chosen.size && it.isNotEmpty() }?.sum()?.let { " · ${Format.bytes(it)}" }.orEmpty()

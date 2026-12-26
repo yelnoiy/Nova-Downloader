@@ -35,14 +35,14 @@ fun Tray.text(): String = when {
 
 /** Hangi ekranda olunursa olunsun son indirmelerin durumunu gösterir; bitince kendiliğinden kapanır. */
 @Composable
-fun TrayBar(tray: Tray?, live: Map<Long, LiveProgress>, onSeen: (Tray) -> Unit, onOpen: () -> Unit) {
+fun TrayBar(tray: Tray?, live: Map<Long, LiveProgress>, onSeen: (Tray) -> Unit, onOpen: () -> Unit, backdrop: Backdrop? = null) {
     // Kapanış canlandırması sırasında yazı kaybolmasın.
     var last by remember { mutableStateOf(tray) }
     if (tray != null) last = tray
     LaunchedEffect(tray) { if (tray?.finished == true) { delay(if (tray.failed > 0) 8_000 else 4_000); onSeen(tray) } }
     AnimatedVisibility(tray != null, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
         val t = last ?: return@AnimatedVisibility
-        Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp).clip(CardShape).background(nova.raised).clickable(role = Role.Button, onClickLabel = "İndirmeleri aç", onClick = onOpen).padding(horizontal = 18.dp, vertical = 15.dp), Arrangement.spacedBy(10.dp)) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp).then(if (backdrop != null) Modifier.liquidGlass(backdrop, CardShape, 26.dp, nova.raised) else Modifier.clip(CardShape).background(nova.raised)).clickable(role = Role.Button, onClickLabel = "İndirmeleri aç", onClick = onOpen).padding(horizontal = 18.dp, vertical = 15.dp), Arrangement.spacedBy(10.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(if (!t.finished) NovaIcons.Download else if (t.failed > 0) NovaIcons.Alert else NovaIcons.Check, null, Modifier.size(20.dp), if (t.finished && t.failed > 0) nova.error else nova.accentText)
                 Text(t.text(), Modifier.semantics { liveRegion = LiveRegionMode.Polite }, style = MaterialTheme.typography.titleSmall, color = nova.text)

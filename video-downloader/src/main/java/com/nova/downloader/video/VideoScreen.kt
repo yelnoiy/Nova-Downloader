@@ -56,22 +56,22 @@ class VideoViewModel @Inject constructor(private val session: AnalysisSession, p
 }
 
 @Composable
-fun VideoRoute(onQueued: () -> Unit, onPreview: (MediaAnalysis, VideoSource) -> Unit, onLogin: (String) -> Unit, onBack: () -> Unit, vm: VideoViewModel = hiltViewModel()) {
+fun VideoRoute(onQueued: () -> Unit, onPreview: (MediaAnalysis, VideoSource) -> Unit, onLogin: (String) -> Unit, onBack: () -> Unit, onPlaylist: (String) -> Unit, vm: VideoViewModel = hiltViewModel()) {
     val state by vm.state.collectAsStateWithLifecycle()
-    VideoScreen(state, vm.platforms, vm::analyze, { vm.clear(); onBack() }, { m, c -> vm.download(m, c, onQueued) }, onPreview, onLogin, vm::images)
+    VideoScreen(state, vm.platforms, { u -> Playlists.only(u)?.let(onPlaylist) ?: vm.analyze(u) }, { vm.clear(); onBack() }, { m, c -> vm.download(m, c, onQueued) }, onPreview, onLogin, vm::images, onPlaylist)
 }
 
 @Composable
 fun VideoScreen(
     state: AnalysisState, platforms: List<PlatformAdapter>, onAnalyze: (String) -> Unit, onClear: () -> Unit,
-    onDownload: (MediaAnalysis, VideoChoice) -> Unit, onPreview: (MediaAnalysis, VideoSource) -> Unit, onLogin: (String) -> Unit, onImages: () -> Unit = {}
+    onDownload: (MediaAnalysis, VideoChoice) -> Unit, onPreview: (MediaAnalysis, VideoSource) -> Unit, onLogin: (String) -> Unit, onImages: () -> Unit = {}, onPlaylist: (String) -> Unit = {}
 ) {
     val media = (state as? AnalysisState.Ready)?.media
-    if (media != null) VideoResult(media, onClear, onDownload, onPreview, onImages) else {
+    if (media != null) VideoResult(media, onClear, onDownload, onPreview, onImages, onPlaylist) else {
         var url by rememberSaveable { mutableStateOf("") }
         val context = LocalContext.current
         val loading = state is AnalysisState.Loading
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 8.dp + LocalBottomSpace.current), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             item { ScreenHeader("Video ara", onBack = onClear) }
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -89,7 +89,7 @@ fun VideoScreen(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun VideoResult(media: MediaAnalysis, onClear: () -> Unit, onDownload: (MediaAnalysis, VideoChoice) -> Unit, onPreview: (MediaAnalysis, VideoSource) -> Unit, onImages: () -> Unit) {
+private fun VideoResult(media: MediaAnalysis, onClear: () -> Unit, onDownload: (MediaAnalysis, VideoChoice) -> Unit, onPreview: (MediaAnalysis, VideoSource) -> Unit, onImages: () -> Unit, onPlaylist: (String) -> Unit) {
     var sourceIndex by rememberSaveable(media.pageUrl) { mutableIntStateOf(0) }
     val source = media.videos[sourceIndex.coerceIn(media.videos.indices)]
     // Kaliteler okunurken yapılan seçim, liste gelince en yakın gerçek kaliteye taşınır.
@@ -105,8 +105,8 @@ private fun VideoResult(media: MediaAnalysis, onClear: () -> Unit, onDownload: (
     val picked = source.qualities.getOrNull(quality)
     val converted = source.transport == Transport.YTDLP
 
-    Column(Modifier.fillMaxSize()) {
-        LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+    Box(Modifier.fillMaxSize()) {
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 96.dp + LocalBottomSpace.current), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             item { ScreenHeader("Kalite seç", onBack = onClear) }
             item { MediaCard(media, source) { onPreview(media, source) } }
             if (media.pending) item {
@@ -116,6 +116,7 @@ private fun VideoResult(media: MediaAnalysis, onClear: () -> Unit, onDownload: (
                 }
             }
             if (media.images.isNotEmpty()) item { GhostButton("${media.images.size} görseli göster", onImages, Modifier.fillMaxWidth(), NovaIcons.Image) }
+            Playlists.id(media.pageUrl)?.let { id -> item { GhostButton("Listedeki bütün videoları göster", { onPlaylist(id) }, Modifier.fillMaxWidth(), NovaIcons.Video) } }
             if (source.live) item { Notice("Bu bir canlı yayın. Zembil yalnızca bitmiş yayınların kaydını indirir.", color = nova.warn) }
             if (media.videos.size > 1) item {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -163,7 +164,7 @@ private fun VideoResult(media: MediaAnalysis, onClear: () -> Unit, onDownload: (
             }
         }
         val webm = container.takeIf { it != Container.WEBM || source.hasWebm } ?: Container.MP4
-        Box(Modifier.fillMaxWidth().background(nova.bg).padding(horizontal = 16.dp, vertical = 10.dp)) {
+        Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().bottomFade().padding(bottom = LocalBottomSpace.current).padding(horizontal = 16.dp, vertical = 10.dp)) {
             val size = picked?.sizeBytes?.takeIf { !audioMode }?.let { " · ${if (picked.sizeIsEstimate) "≈" else ""}${Format.bytes(it)}" }.orEmpty()
             PrimaryButton(if (audioMode) "${audio.name} olarak indir" else if (picked?.upTo == true) "İndir · ${picked.label}" else "${picked?.label ?: ""} indir$size".trim(), {
                 val auto = source.subtitles.any { it.automatic && it.lang in subs && source.subtitles.none { s -> !s.automatic && s.lang == it.lang } }
@@ -194,7 +195,7 @@ private fun QualityRow(q: Quality, selected: Boolean, onClick: () -> Unit) {
     val bg by animateColorAsState(if (selected) nova.accentSoft else nova.surface, label = "seçim")
     val main = if (selected) nova.accentText else nova.text
     val side = if (selected) nova.text else nova.muted
-    Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).clip(RoundedCornerShape(22.dp)).background(bg).then(if (selected) Modifier.border(2.dp, nova.accentText, RoundedCornerShape(22.dp)) else Modifier).selectable(selected, role = Role.RadioButton, onClick = onClick).padding(horizontal = 18.dp, vertical = 8.dp),
+    Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).glassCard(RoundedCornerShape(22.dp), bg).then(if (selected) Modifier.border(2.dp, nova.accentText, RoundedCornerShape(22.dp)) else Modifier).selectable(selected, role = Role.RadioButton, onClick = onClick).padding(horizontal = 18.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(q.label, Modifier.widthIn(min = 76.dp), style = MaterialTheme.typography.titleLarge, color = main)
         val sharp = if (q.height >= 2160) "4K" else if (q.height >= 1440) "2K" else null

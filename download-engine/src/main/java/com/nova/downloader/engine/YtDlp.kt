@@ -196,12 +196,15 @@ data class YtOptions(
     val autoSubtitles: Boolean = false,
     val subtitleFormat: SubtitleFormat = SubtitleFormat.SRT,
     val playlistItem: Int? = null,
-    val sizeHint: Long = -1
+    val sizeHint: Long = -1,
+    /** MP3 etiketine yazılacaklar. */
+    val track: String? = null, val artist: String? = null, val cover: String? = null
 ) {
     fun toJson(): String = JSONObject()
         .put("selector", selector ?: JSONObject.NULL).put("container", container.name).put("audio", audio?.name ?: JSONObject.NULL)
         .put("subs", JSONArray(subtitles)).put("autoSubs", autoSubtitles).put("subFormat", subtitleFormat.name)
-        .put("item", playlistItem ?: JSONObject.NULL).put("size", sizeHint).toString()
+        .put("item", playlistItem ?: JSONObject.NULL).put("size", sizeHint)
+        .putOpt("track", track).putOpt("artist", artist).putOpt("cover", cover).toString()
 
     companion object {
         fun fromJson(s: String): YtOptions = JSONObject(s).let { o ->
@@ -213,7 +216,8 @@ data class YtOptions(
                 autoSubtitles = o.optBoolean("autoSubs"),
                 subtitleFormat = SubtitleFormat.valueOf(o.optString("subFormat", "SRT")),
                 playlistItem = if (o.isNull("item")) null else o.getInt("item"),
-                sizeHint = o.optLong("size", -1)
+                sizeHint = o.optLong("size", -1),
+                track = o.optString("track").ifEmpty { null }, artist = o.optString("artist").ifEmpty { null }, cover = o.optString("cover").ifEmpty { null }
             )
         }
     }

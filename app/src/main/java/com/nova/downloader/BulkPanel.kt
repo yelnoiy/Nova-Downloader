@@ -26,6 +26,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.nova.downloader.core.MediaAnalysis
 import com.nova.downloader.core.MediaKind
+import com.nova.downloader.core.BulkQuality
 import com.nova.downloader.core.Urls
 import com.nova.downloader.ui.*
 
@@ -70,7 +71,7 @@ fun BulkPanel(items: List<BulkItem>, onAdd: suspend (List<String>) -> Int, onRem
         else {
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("Video", style = MaterialTheme.typography.titleSmall, color = Cream)
-                BulkQuality.entries.forEach { q -> HeroPill(q.label, q == quality, Modifier.weight(1f)) { quality = q } }
+                (BulkQuality.entries - BulkQuality.AUDIO).forEach { q -> HeroPill(q.label, q == quality, Modifier.weight(1f)) { quality = q } }
             }
             val open = items.filter { it.error == null && it.send == null }
             val total = contents(open.mapNotNull { it.media })

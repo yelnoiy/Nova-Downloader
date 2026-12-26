@@ -65,7 +65,7 @@ private val Type = Typography().let { d ->
 }
 
 @Composable
-fun NovaTheme(mode: ThemeMode = ThemeMode.DARK, content: @Composable () -> Unit) {
+fun NovaTheme(mode: ThemeMode = ThemeMode.DARK, glass: Boolean = true, content: @Composable () -> Unit) {
     val dark = when (mode) { ThemeMode.DARK -> true; ThemeMode.LIGHT -> false; ThemeMode.SYSTEM -> isSystemInDarkTheme() }
     val c = if (dark) Dark else Light
     val base = if (dark) darkColorScheme() else lightColorScheme()
@@ -75,7 +75,7 @@ fun NovaTheme(mode: ThemeMode = ThemeMode.DARK, content: @Composable () -> Unit)
         surfaceContainer = c.surface, surfaceContainerHigh = c.raised, surfaceContainerHighest = c.raised, surfaceContainerLow = c.surface, surfaceContainerLowest = c.bg,
         outline = c.line, outlineVariant = c.line, error = c.error
     )
-    CompositionLocalProvider(LocalNova provides c) {
+    CompositionLocalProvider(LocalNova provides c, LocalGlass provides glass) {
         MaterialTheme(scheme, Shapes(small = RoundedCornerShape(12.dp), medium = RoundedCornerShape(18.dp), large = RoundedCornerShape(28.dp)), Type, content)
     }
 }

@@ -161,7 +161,8 @@ object YtInfo {
             id = item?.toString() ?: "ana", url = pageUrl, label = e.str("title") ?: "Video", transport = Transport.YTDLP, qualities = all,
             hasAudioOnly = true, subtitles = subtitles(e, "subtitles", false) + subtitles(e, "automatic_captions", true).filter { it.lang in setOf("tr", "en") },
             previewUrl = preview, live = e.optBoolean("is_live"), playlistItem = item,
-            hasWebm = video.any { it.str("ext") == "webm" } && usable.any { it.str("ext") == "webm" && it.str("acodec") != "none" }
+            hasWebm = video.any { it.str("ext") == "webm" } && usable.any { it.str("ext") == "webm" && it.str("acodec") != "none" },
+            track = e.str("track"), artist = e.str("artist") ?: (e.str("uploader") ?: e.str("channel"))?.removeSuffix(" - Topic"), thumbnail = e.str("thumbnail")
         )
     }
 

@@ -97,6 +97,46 @@ class BulkTest {
         send("merhaba"); assertEquals("Paylaşılan metinde bağlantı yok.", ShadowToast.getTextOfLatestToast())
     }
 
+    @Test fun `hemen indirilenler okunup kuyruga girer hatali olan listede kalir`() = runBlocking {
+        val b = list(); b.add(listOf(url("/p/baska")))
+        assertTrue(b.quick(listOf(url("/p/karisik"), url("/yok")), BulkQuality.P720))
+        // Uygulama ölse de istek kayıtlıdır; yeni süreç kaldığı yerden sürdürür.
+        val again = list(); val failed = withTimeout(15_000) { again.finish() }
+        assertEquals(listOf(url("/yok")), failed.map { it.url }); assertEquals(5, app.manager.tray.value!!.total)
+        assertEquals(setOf(url("/p/baska"), url("/yok")), again.items.value.map { it.url }.toSet()); assertNull(again.items.value.first { "baska" in it.url }.media)
+        assertFalse(again.quick(List(BulkList.LIMIT + 1) { url("/p/$it") }, BulkQuality.BEST))
+    }
+
+    @Test fun `ses kalitesi secilince mp3 iner`() {
+        val v = mixed.videos[0].copy(transport = Transport.YTDLP, hasAudioOnly = true, artist = "Sanatçı", thumbnail = "https://k/1.jpg")
+        val e = BulkList.entities(mixed.copy(videos = listOf(v), images = emptyList()), BulkQuality.AUDIO, NovaSettings()).single()
+        assertEquals(MediaKind.AUDIO, e.kind); val o = com.nova.downloader.engine.YtOptions.fromJson(e.options)
+        assertEquals(AudioFormat.MP3, o.audio); assertEquals(listOf("Karışık", "Sanatçı", "https://k/1.jpg"), listOf(o.track, o.artist, o.cover))
+    }
+
+    @Test fun `hemen indir uygulamayi acmadan sirala`() {
+        androidx.work.testing.WorkManagerTestInitHelper.initializeTestWorkManager(app)
+        fun send(t: String) = Robolectric.buildActivity(QuickDownloadActivity::class.java, Intent(app, QuickDownloadActivity::class.java).setAction(Intent.ACTION_SEND).putExtra(Intent.EXTRA_TEXT, t)).setup().get().also { a ->
+            val end = System.currentTimeMillis() + 10_000
+            while (!a.isFinishing && System.currentTimeMillis() < end) { Shadows.shadowOf(android.os.Looper.getMainLooper()).idle(); Thread.sleep(20) }
+            assertTrue(a.isFinishing)
+        }
+        val a = send("Bak https://127.0.0.1:1/p/abc"); assertEquals("Zembil indiriyor: En iyi", ShadowToast.getTextOfLatestToast()); assertNull(Shadows.shadowOf(a).nextStartedActivity)
+        assertEquals(1, androidx.work.WorkManager.getInstance(app).getWorkInfosForUniqueWork("nova-hemen").get().size)
+        send("merhaba"); assertEquals("Paylaşılan metinde bağlantı yok.", ShadowToast.getTextOfLatestToast())
+        val l = send("https://www.youtube.com/playlist?list=PLabc123"); assertEquals(MainActivity::class.java.name, Shadows.shadowOf(l).nextStartedActivity.component!!.className)
+    }
+
+    @Test fun `listeden secilenler kendi adresleriyle siralanir`() {
+        val p = listOf(3, 11).map { com.nova.downloader.adapters.PlaylistItem(it, "https://www.youtube.com/watch?v=v$it", "Ders $it", "Hoca", 60, null) }
+        val e = playlistEntities(p, BulkQuality.P720, true, NovaSettings())
+        assertEquals(p.map { it.url }, e.map { it.url }); assertTrue(e[0].fileName, e[0].fileName.startsWith("03 - Ders 3")); assertTrue("height<=720" in com.nova.downloader.engine.YtOptions.fromJson(e[0].options).selector!!)
+        assertFalse(playlistEntities(p, BulkQuality.AUDIO, false, NovaSettings())[0].let { it.fileName.startsWith("03") || it.kind != MediaKind.AUDIO })
+        for (u in listOf("https://www.youtube.com/playlist?list=PLx_1-2", "https://m.youtube.com/playlist?a=1&list=PLx_1-2")) assertEquals("PLx_1-2", Playlists.only(u))
+        assertNull(Playlists.only("https://www.youtube.com/watch?v=a&list=PLx")); assertEquals("PLx", Playlists.id("https://youtu.be/a?list=PLx"))
+        for (u in listOf("https://www.youtube.com/watch?v=a&list=RDabc", "https://www.youtube.com/playlist?list=WL", "https://kotu.com/playlist?list=PLx")) assertNull(u, Playlists.id(u))
+    }
+
     /** NOVA_TOPLU: boşlukla ayrılmış canlı bağlantılar. */
     @Test fun `canli baglantilar`() = runBlocking {
         val links = Urls.extractAll(System.getenv("NOVA_TOPLU")); Assume.assumeTrue(links.isNotEmpty())

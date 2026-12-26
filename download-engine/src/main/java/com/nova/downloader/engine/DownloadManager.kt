@@ -78,7 +78,8 @@ class DownloadManager @Inject constructor(
     private val dirs: WorkDirs,
     private val launcher: QueueLauncher,
     private val connectivity: Connectivity,
-    private val events: DownloadEvents
+    private val events: DownloadEvents,
+    private val tagger: AudioTagger
 ) {
     private val jobs = ConcurrentHashMap<Long, Job>()
     private val signal = Channel<Unit>(Channel.CONFLATED)
@@ -260,6 +261,7 @@ class DownloadManager @Inject constructor(
                         show(LiveProgress(d, t, if (p) 0 else meter.speed(d), p))
                     }
                     name = "$name.${FileTypes.extOf(files[0].name)}"
+                    if (name.endsWith(".mp3")) YtOptions.fromJson(item.options).let { o -> show(latest.copy(processing = true, speed = 0)); tagger.tag(files[0], o.track, o.artist, o.cover, headersFrom(item.headers)) }
                 }
                 Transport.BUNDLE -> {
                     files = listOf(bundle.download(BundleTask.fromJson(item.options), dir, s.maxRetries) { d, t, b -> show(LiveProgress(d, t, meter.speed(b), bytes = b)) })

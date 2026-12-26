@@ -132,6 +132,16 @@ object Urls {
         Regex("[?&](expires?|exp|signature|sig|token|x-amz-expires|x-goog-expires|oe|policy)=", RegexOption.IGNORE_CASE).containsMatchIn(url)
 }
 
+/** YouTube oynatma listesi adresleri. */
+object Playlists {
+    private val param = Regex("[?&]list=([\\w-]+)")
+    /** Bağlantıdaki listenin kimliği. Karışımlar bitmez, izleme listesi ve beğenilenler ise hesaba özeldir; onlar sayılmaz. */
+    fun id(url: String): String? = if (!Urls.hostIs(url, "youtube.com", "youtu.be")) null else param.find(url)?.groupValues?.get(1)?.takeIf { l -> listOf("RD", "WL", "LL", "UL").none { l.startsWith(it) } }
+    /** Bağlantı tek bir videoyu değil yalnızca listeyi gösteriyorsa kimliği. */
+    fun only(url: String): String? = id(url)?.takeIf { "/playlist" in url }
+    fun url(id: String) = "https://www.youtube.com/playlist?list=$id"
+}
+
 object Format {
     fun bytes(n: Long): String {
         if (n < 1024) return "$n B"

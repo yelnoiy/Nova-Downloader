@@ -4,6 +4,7 @@ import android.content.Context
 import com.nova.downloader.analyzer.AnalysisSession
 import com.nova.downloader.analyzer.ImageProbe
 import com.nova.downloader.core.AudioFormat
+import com.nova.downloader.core.BulkQuality
 import com.nova.downloader.core.Errors
 import com.nova.downloader.core.MediaAnalysis
 import com.nova.downloader.core.MediaKind
@@ -39,8 +40,6 @@ import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
-
-enum class BulkQuality(val label: String, val height: Int) { BEST("En iyi", Int.MAX_VALUE), P1080("1080p", 1080), P720("720p", 720), P480("480p", 480) }
 
 /** [media] ve [error] boşsa bağlantı henüz okunmadı. [send] doluysa indirilmesi istendi; okununca kendiliğinden kuyruğa girer. */
 data class BulkItem(val url: String, val media: MediaAnalysis? = null, val error: String? = null, val reading: Boolean = false, val send: BulkQuality? = null)
@@ -89,6 +88,27 @@ class BulkList @Inject constructor(private val session: AnalysisSession, private
         _items.update { l -> l.map { if (it.error == null) it.copy(send = quality) else it } }
         wake()
         return scope.launch { save(); flush() }
+    }
+
+    /** Bağlantıları doğrudan indirilmek üzere kaydeder; listede yer yoksa false. Okuma [finish] ile sürer. */
+    suspend fun quick(urls: List<String>, quality: BulkQuality): Boolean {
+        loaded.join()
+        _items.update { now -> (now + urls.map { BulkItem(it) }).distinctBy { it.url }.take(LIMIT).map { if (it.url in urls) it.copy(send = quality, error = null) else it } }
+        save()
+        return _items.value.map { it.url }.containsAll(urls)
+    }
+
+    /** İndirilmesi istenen bütün bağlantılar okunup kuyruğa girene kadar bekler; okunamayanları döndürür. */
+    suspend fun finish(): List<BulkItem> {
+        loaded.join()
+        val asked = _items.value.filter { it.send != null && it.error == null }.map { it.url }.toMutableSet()
+        flush()
+        _items.first { l ->
+            asked += l.filter { it.send != null && it.error == null }.map { it.url }
+            l.filter { it.send != null && it.media == null && it.error == null && !it.reading }.forEach { read(it.url) }
+            l.none { it.send != null && it.error == null }
+        }
+        return _items.value.filter { it.url in asked && it.error != null }
     }
 
     private fun change(url: String, f: (BulkItem) -> BulkItem) = _items.update { l -> l.map { if (it.url == url) f(it) else it } }
@@ -152,7 +172,7 @@ class BulkList @Inject constructor(private val session: AnalysisSession, private
 
         fun entities(m: MediaAnalysis, q: BulkQuality, s: NovaSettings): List<DownloadEntity> =
             Requests.images(m, m.images.indices.toList(), s) + m.videos.map { v ->
-                Requests.video(m, VideoChoice(v, quality(v.qualities, q), audio = AudioFormat.MP3.takeIf { v.qualities.isEmpty() }, asMovie = m.kind == MediaKind.MOVIE), s)
+                Requests.video(m, (q == BulkQuality.AUDIO && v.hasAudioOnly || v.qualities.isEmpty()).let { sound -> VideoChoice(v, quality(v.qualities, if (q == BulkQuality.AUDIO) BulkQuality.BEST else q), audio = AudioFormat.MP3.takeIf { sound }, asMovie = !sound && m.kind == MediaKind.MOVIE) }, s)
             } + listOfNotNull(m.file?.let { Requests.file(m, it) })
 
         /** İstenen boyu aşmayan en iyi kalite; hepsi aşıyorsa en küçüğü. */

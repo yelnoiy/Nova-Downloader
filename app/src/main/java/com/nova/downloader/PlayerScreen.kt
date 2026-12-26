@@ -42,9 +42,9 @@ import androidx.media3.ui.PlayerView
 import com.nova.downloader.core.FileTypes
 import com.nova.downloader.ui.*
 
-data class PlayerRequest(val url: String, val title: String, val headers: Map<String, String> = emptyMap(), /** adres, dosya adı */ val subtitles: List<Pair<String, String>> = emptyList())
+data class PlayerRequest(val url: String, val title: String, val headers: Map<String, String> = emptyMap(), /** adres, dosya adı */ val subtitles: List<Pair<String, String>> = emptyList(), /** Kilitli klasörden açıldı. */ val secret: Boolean = false)
 data class ViewItem(val url: String, val thumb: String, val headers: Map<String, String>)
-data class ViewerRequest(val items: List<ViewItem>, val start: Int)
+data class ViewerRequest(val items: List<ViewItem>, val start: Int, val secret: Boolean = false)
 
 @OptIn(UnstableApi::class)
 @Composable

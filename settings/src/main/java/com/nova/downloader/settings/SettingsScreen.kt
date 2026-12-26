@@ -119,7 +119,7 @@ fun SettingsScreen(
     engine: String, engineBusy: Boolean, onEngine: () -> Unit, message: String?, onMessageSeen: () -> Unit, onImageFolder: () -> Unit = {}
 ) {
     var ask by rememberSaveable { mutableStateOf<String?>(null) }
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 16.dp + com.nova.downloader.ui.LocalBottomSpace.current), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         item { ScreenHeader("Ayarlar", Modifier.padding(start = 6.dp)) }
         if (message != null) item { Notice(message, color = nova.accentText, icon = NovaIcons.Info) { GhostButton("Tamam", onMessageSeen) } }
         item { UpdatePanel(version, updatesEnabled, update, onCheck, onDownload, onInstall, s.autoUpdate) { v -> set { it.copy(autoUpdate = v) } } }
@@ -132,6 +132,9 @@ fun SettingsScreen(
                 Choices(listOf(0L to "Sınırsız", 512L shl 10 to "512 KB/sn", 1L shl 20 to "1 MB/sn", 3L shl 20 to "3 MB/sn", 10L shl 20 to "10 MB/sn"), s.speedLimit) { v -> set { it.copy(speedLimit = v) } }
                 SwitchRow("Yalnızca Wi-Fi", "Mobil veride indirmeler bekler.", s.network == NetworkPolicy.WIFI_ONLY) { v -> set { it.copy(network = if (v) NetworkPolicy.WIFI_ONLY else NetworkPolicy.ANY) } }
                 SwitchRow("Otomatik devam ettir", "Ağ gelince ya da uygulama açılınca kaldığı yerden sürer.", s.autoResume) { v -> set { it.copy(autoResume = v) } }
+                Label("Paylaşınca inecek kalite", null)
+                Choices(com.nova.downloader.core.BulkQuality.entries.map { it to it.label }, s.quickQuality) { v -> set { it.copy(quickQuality = v) } }
+                Text("Başka uygulamada Paylaş'a, ardından \"Zembil ile hemen indir\"e basınca sorulmadan bu kalite iner.", style = MaterialTheme.typography.bodySmall, color = nova.muted)
                 SwitchRow("Bitince bildir", null, s.notifyDone) { v -> set { it.copy(notifyDone = v) } }
             }
         }
@@ -157,6 +160,7 @@ fun SettingsScreen(
             Group("Görünüm ve gizlilik", NovaIcons.Star, nova.audio) {
                 Label("Tema", null)
                 Choices(listOf(ThemeMode.DARK to "Koyu", ThemeMode.LIGHT to "Açık", ThemeMode.SYSTEM to "Sistem"), s.theme) { v -> set { it.copy(theme = v) } }
+                SwitchRow("Cam efekti", "Çubuklar arkalarındaki içeriği bükerek gösterir. Telefon yavaşlarsa ya da yazılar zor okunursa kapat.", s.glass) { v -> set { it.copy(glass = v) } }
                 SwitchRow("İndirme geçmişini tut", "Kapatırsan yeni inenler Kitaplığa ve ana sayfaya eklenmez. Dosyalar telefonda kalır.", s.keepHistory) { v -> set { it.copy(keepHistory = v) } }
                 SwitchRow("Panodaki bağlantıyı öner", "Uygulama açıkken kopyaladığın bağlantı ana ekranda önerilir.", s.clipboardWatch) { v -> set { it.copy(clipboardWatch = v) } }
                 Label("Tarayıcıda arama", null)

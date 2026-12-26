@@ -56,7 +56,11 @@ data class VideoSource(
     val live: Boolean = false,
     /** Bağlantı birden çok video içeriyorsa sırası (1 tabanlı). */
     val playlistItem: Int? = null,
-    val hasWebm: Boolean = false
+    val hasWebm: Boolean = false,
+    /** Müzik dosyasına yazılacak parça ve sanatçı adı; bilinmiyorsa sayfanın başlığı ve yazarı kullanılır. */
+    val track: String? = null,
+    val artist: String? = null,
+    val thumbnail: String? = null
 )
 
 data class ImageItem(

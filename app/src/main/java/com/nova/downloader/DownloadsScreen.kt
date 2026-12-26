@@ -54,20 +54,20 @@ import java.util.Locale
 import javax.inject.Inject
 
 @HiltViewModel
-class DownloadsViewModel @Inject constructor(private val manager: DownloadManager, private val dao: DownloadDao, repo: SettingsRepository) : ViewModel() {
+class DownloadsViewModel @Inject constructor(private val manager: DownloadManager, private val dao: DownloadDao, repo: SettingsRepository, private val vault: Vault) : ViewModel() {
     val folder = repo.settings.map { it.folderUri }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), "")
     val active = dao.observeActive().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
     val done = dao.observeDone().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
     val live = manager.live
     fun act(a: Action, d: DownloadEntity) { viewModelScope.launch { when (a) {
         Action.PAUSE -> manager.pause(d.id); Action.RESUME -> manager.resume(d.id); Action.CANCEL -> manager.cancel(d.id); Action.FIRST -> manager.prioritize(d.id)
-        Action.FAVORITE -> dao.setFavorite(d.id, !d.favorite); Action.DELETE -> manager.deleteFinished(listOf(d) + dao.group("sub:${d.id}"), true); Action.FORGET -> manager.deleteFinished(listOf(d), false)
+        Action.FAVORITE -> dao.setFavorite(d.id, !d.favorite); Action.DELETE -> manager.deleteFinished(listOf(d) + dao.group("sub:${d.id}"), true); Action.FORGET -> manager.deleteFinished(listOf(d), false); Action.LOCK -> vault.lock(listOf(d))
     } } }
     fun pauseAll() { viewModelScope.launch { manager.pauseAll() } }
     fun resumeAll() { viewModelScope.launch { manager.resumeAll() } }
 }
 
-enum class Action { PAUSE, RESUME, CANCEL, FIRST, FAVORITE, DELETE, FORGET }
+enum class Action { PAUSE, RESUME, CANCEL, FIRST, FAVORITE, DELETE, FORGET, LOCK }
 enum class LibrarySort(val label: String) { NEW("En yeni"), OLD("En eski"), NAME("Ada göre"), SIZE("Boyuta göre") }
 enum class LibraryFilter(val label: String, val kinds: Set<MediaKind>) {
     ALL("Tümü", MediaKind.entries.toSet()), MOVIES("Filmler", setOf(MediaKind.MOVIE)), VIDEOS("Videolar", setOf(MediaKind.VIDEO)),
@@ -117,21 +117,21 @@ private fun openFolder(c: Context, chosen: Uri?) {
 }
 
 @Composable
-fun DownloadsRoute(onPlay: (PlayerRequest) -> Unit, onView: (ViewerRequest) -> Unit, vm: DownloadsViewModel = hiltViewModel()) {
+fun DownloadsRoute(onVault: () -> Unit, onPlay: (PlayerRequest) -> Unit, onView: (ViewerRequest) -> Unit, vm: DownloadsViewModel = hiltViewModel()) {
     val active by vm.active.collectAsStateWithLifecycle()
     val done by vm.done.collectAsStateWithLifecycle()
     val live by vm.live.collectAsStateWithLifecycle()
     val folder by vm.folder.collectAsStateWithLifecycle()
     val c = LocalContext.current
     val a = active ?: return; val d = done ?: return
-    DownloadsScreen(a, d, live, vm::act, vm::pauseAll, vm::resumeAll, { openDownload(c, it, d, onPlay, onView) }, { share(c, it) }, { d -> openFolder(c, chosenFolder(if (d != null) d.fileUri else folder)) })
+    DownloadsScreen(a, d, live, vm::act, vm::pauseAll, vm::resumeAll, { openDownload(c, it, d, onPlay, onView) }, { share(c, it) }, { d -> openFolder(c, chosenFolder(if (d != null) d.fileUri else folder)) }, onVault = onVault, canLock = { Identity.ready(c).also { if (!it) Toast.makeText(c, Identity.MISSING, Toast.LENGTH_LONG).show() } })
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DownloadsScreen(
     active: List<DownloadEntity>, done: List<DownloadEntity>, live: Map<Long, LiveProgress>, onAct: (Action, DownloadEntity) -> Unit, onPauseAll: () -> Unit, onResumeAll: () -> Unit,
-    onOpen: (DownloadEntity) -> Unit, onShare: (DownloadEntity) -> Unit, onFolder: (DownloadEntity?) -> Unit, startTab: Int = if (active.isEmpty() && done.isNotEmpty()) 1 else 0
+    onOpen: (DownloadEntity) -> Unit, onShare: (DownloadEntity) -> Unit, onFolder: (DownloadEntity?) -> Unit, startTab: Int = if (active.isEmpty() && done.isNotEmpty()) 1 else 0, onVault: () -> Unit = {}, canLock: () -> Boolean = { true }
 ) {
     var tab by rememberSaveable { mutableIntStateOf(startTab) }
     var query by rememberSaveable { mutableStateOf("") }
@@ -141,9 +141,10 @@ fun DownloadsScreen(
     var menu by remember { mutableStateOf(false) }
     var sheet by remember { mutableStateOf<DownloadEntity?>(null) }
     var deleting by remember { mutableStateOf<DownloadEntity?>(null) }
+    var locking by remember { mutableStateOf<DownloadEntity?>(null) }
     val shown = remember(done, query, filter, sort) { library(done, query, filter, sort) }
-    LazyVerticalGrid(GridCells.Adaptive(150.dp), Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        full { ScreenHeader("İndirmeler", Modifier.padding(start = 6.dp)) { IconBtn(NovaIcons.Folder, "İndirme klasörünü aç", { onFolder(null) }) } }
+    LazyVerticalGrid(GridCells.Adaptive(150.dp), Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 16.dp + LocalBottomSpace.current), verticalArrangement = Arrangement.spacedBy(12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        full { ScreenHeader("İndirmeler", Modifier.padding(start = 6.dp)) { IconBtn(NovaIcons.Lock, "Kilitli klasör", onVault); IconBtn(NovaIcons.Folder, "İndirme klasörünü aç", { onFolder(null) }) } }
         full { Segments(listOf(if (active.isEmpty()) "Yolda" else "Yolda (${active.size})", "Kitaplık"), tab, { tab = it }) }
         if (tab == 0) {
             if (active.isEmpty()) full { EmptyState(NovaIcons.Basket, "Zembil boş", "Ana sayfaya bir bağlantı yapıştır; indirdiklerin yoldayken burada görünür.") }
@@ -189,6 +190,7 @@ fun DownloadsScreen(
                     GhostButton("Aç", { sheet = null; onOpen(d) }, Modifier.weight(1f), NovaIcons.Play); GhostButton("Paylaş", { sheet = null; onShare(d) }, Modifier.weight(1f), NovaIcons.Share)
                 }
                 GhostButton(if (d.favorite) "Favorilerden çıkar" else "Favorilere ekle", { sheet = null; onAct(Action.FAVORITE, d) }, Modifier.fillMaxWidth(), if (d.favorite) NovaIcons.StarFill else NovaIcons.Star)
+                GhostButton("Kilitli klasöre taşı", { sheet = null; if (canLock()) locking = d }, Modifier.fillMaxWidth(), NovaIcons.Lock)
                 GhostButton("Konumunu aç", { sheet = null; onFolder(d) }, Modifier.fillMaxWidth(), NovaIcons.Folder)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     GhostButton("Listeden kaldır", { sheet = null; onAct(Action.FORGET, d) }, Modifier.weight(1f), NovaIcons.Close); GhostButton("Dosyayı sil", { sheet = null; deleting = d }, Modifier.weight(1f), NovaIcons.Trash, danger = true)
@@ -196,6 +198,7 @@ fun DownloadsScreen(
             }
         }
     }
+    locking?.let { d -> Confirm("Kilitli klasöre taşınsın mı?", "Dosya galeriden ve kitaplıktan çıkar; yalnızca parmak izin ya da ekran kilidinle açılır. $VAULT_WARNING", "Kilitle", { locking = null }) { locking = null; onAct(Action.LOCK, d) } }
     deleting?.let { d -> Confirm("Dosya silinsin mi?", "\"${d.fileName}\" telefondan kalıcı olarak silinir.", "Dosyayı sil", { deleting = null }) { deleting = null; onAct(Action.DELETE, d) } }
 }
 
@@ -241,18 +244,22 @@ private fun ActiveCard(d: DownloadEntity, live: LiveProgress?, onAct: (Action) -
     }
 }
 
+@Composable
+private fun DoneCard(d: DownloadEntity, onOpen: () -> Unit, onMore: () -> Unit, modifier: Modifier) =
+    FileCard(d.fileName, d.kind, listOfNotNull(Format.bytes(d.totalBytes), d.quality).joinToString(" · "), d.thumbModel(), d.imageHeaders(), d.favorite, onOpen, onMore, modifier)
+
 /** Kapağı büyük gösteren kitaplık kartı. */
 @Composable
-private fun DoneCard(d: DownloadEntity, onOpen: () -> Unit, onMore: () -> Unit, modifier: Modifier) = Column(modifier.fillMaxWidth().clip(CardShape).background(nova.surface).clickable(role = Role.Button, onClick = onOpen)) {
+fun FileCard(name: String, kind: MediaKind, detail: String, picture: Any?, headers: Map<String, String>, favorite: Boolean, onOpen: () -> Unit, onMore: () -> Unit, modifier: Modifier) = Column(modifier.fillMaxWidth().glassCard(CardShape).clickable(role = Role.Button, onClick = onOpen)) {
     Box {
-        Thumb(d.thumbModel(), d.kind, Modifier.fillMaxWidth().aspectRatio(1.3f), d.imageHeaders())
-        Text(d.kind.label(), Modifier.align(Alignment.BottomStart).padding(9.dp).clip(CircleShape).background(Ink.copy(alpha = .78f)).padding(horizontal = 10.dp, vertical = 4.dp), style = MaterialTheme.typography.labelSmall, color = Cream)
-        if (d.favorite) Box(Modifier.align(Alignment.TopEnd).padding(9.dp).size(30.dp).clip(CircleShape).background(Ink.copy(alpha = .78f)), Alignment.Center) { androidx.compose.material3.Icon(NovaIcons.StarFill, "Favori", Modifier.size(16.dp), nova.image) }
+        Thumb(picture, kind, Modifier.fillMaxWidth().aspectRatio(1.3f), headers)
+        Text(kind.label(), Modifier.align(Alignment.BottomStart).padding(9.dp).clip(CircleShape).background(Ink.copy(alpha = .78f)).padding(horizontal = 10.dp, vertical = 4.dp), style = MaterialTheme.typography.labelSmall, color = Cream)
+        if (favorite) Box(Modifier.align(Alignment.TopEnd).padding(9.dp).size(30.dp).clip(CircleShape).background(Ink.copy(alpha = .78f)), Alignment.Center) { androidx.compose.material3.Icon(NovaIcons.StarFill, "Favori", Modifier.size(16.dp), nova.image) }
     }
     Row(Modifier.padding(start = 14.dp, top = 6.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
-            Text(d.fileName, style = MaterialTheme.typography.titleSmall, color = nova.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Text(listOfNotNull(Format.bytes(d.totalBytes), d.quality).joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = nova.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(name, style = MaterialTheme.typography.titleSmall, color = nova.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(detail, style = MaterialTheme.typography.bodySmall, color = nova.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         IconBtn(NovaIcons.More, "Seçenekler", onMore, tint = nova.muted)
     }

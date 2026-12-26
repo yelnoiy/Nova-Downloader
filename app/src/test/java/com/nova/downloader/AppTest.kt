@@ -26,7 +26,7 @@ class AppTest {
             for ((tab, text) in listOf("Video ara" to "Videoyu bul", "Ana Sayfa" to "Zembile ne koyalım?", "Görsel ara" to "Görselleri bul", "İndirmeler" to "Kitaplık", "Ayarlar" to "Aynı anda indirme")) {
                 if (tab.endsWith(" ara")) rule.onNodeWithText(tab).performClick() else tab(tab)
                 rule.waitUntil(10_000) { rule.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() }
-                scenario.onActivity { it.shot("uygulama-$tab") }
+                lateinit var a: MainActivity; scenario.onActivity { a = it }; rule.waitForIdle(); a.glassShot("uygulama-$tab") { rule.runOnUiThread(it) }
             }
         }
     }

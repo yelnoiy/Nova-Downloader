@@ -133,6 +133,13 @@ class Notices @Inject constructor(@ApplicationContext private val context: Conte
     override fun done(item: DownloadEntity) { if (showDone) result(item, "İndirildi", item.fileName) }
     override fun failed(item: DownloadEntity, message: String) = result(item, "İndirilemedi: ${item.title}", message)
 
+    /** Paylaşılan bağlantı okunurken gösterilen bildirim. */
+    fun reading() = ForegroundInfo(READING_ID, NotificationCompat.Builder(context, ACTIVE).setSmallIcon(R.drawable.ic_nova_notice).setContentTitle("Bağlantı okunuyor")
+        .setProgress(0, 0, true).setOngoing(true).setContentIntent(open()).build(), ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
+
+    fun unread(url: String, message: String) = post(200_000 + (url.hashCode() and 0xffff), NotificationCompat.Builder(context, RESULT).setSmallIcon(R.drawable.ic_nova_notice)
+        .setContentTitle("İndirilemedi: ${com.nova.downloader.core.Urls.host(url)}").setContentText(message).setStyle(NotificationCompat.BigTextStyle().bigText(message)).setAutoCancel(true).setContentIntent(open(false)).build())
+
     fun update(version: String) = post(2, NotificationCompat.Builder(context, RESULT).setSmallIcon(R.drawable.ic_nova_notice).setContentTitle("${com.nova.downloader.core.Brand.NAME} $version hazır")
         .setContentText("Güncellemek için uygulamayı aç.").setAutoCancel(true).setContentIntent(open(false)).build())
 
@@ -157,6 +164,7 @@ class Notices @Inject constructor(@ApplicationContext private val context: Conte
         private const val ACTIVE = "aktif"
         private const val RESULT = "sonuc"
         private const val ACTIVE_ID = 1
+        private const val READING_ID = 3
     }
 }
 

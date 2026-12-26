@@ -71,7 +71,7 @@ class QueueTest {
             object : SettingsRepository { override val settings = prefs; override suspend fun update(transform: (NovaSettings) -> NovaSettings) { prefs.value = transform(prefs.value) } },
             limiter, WorkDirs(tmp.root), object : QueueLauncher { override fun launch() { launches.incrementAndGet() } },
             object : Connectivity { override fun online() = online },
-            object : DownloadEvents { override fun done(item: DownloadEntity) { messages += "ok ${item.fileName}" }; override fun failed(item: DownloadEntity, message: String) { messages += message } })
+            object : DownloadEvents { override fun done(item: DownloadEntity) { messages += "ok ${item.fileName}" }; override fun failed(item: DownloadEntity, message: String) { messages += message } }, AudioTagger(okhttp3.OkHttpClient()))
     }
 
     @Before fun start() {

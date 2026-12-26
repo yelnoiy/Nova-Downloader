@@ -95,7 +95,7 @@ class HomeViewModel @Inject constructor(private val session: AnalysisSession, pr
 }
 
 @Composable
-fun HomeRoute(onTab: (String) -> Unit, onBrowse: (String?) -> Unit, onQueued: () -> Unit, onPlay: (PlayerRequest) -> Unit, onView: (ViewerRequest) -> Unit, vm: HomeViewModel = hiltViewModel()) {
+fun HomeRoute(onTab: (String) -> Unit, onBrowse: (String?) -> Unit, onQueued: () -> Unit, onPlay: (PlayerRequest) -> Unit, onView: (ViewerRequest) -> Unit, onPlaylist: (String) -> Unit, vm: HomeViewModel = hiltViewModel()) {
     val context = LocalContext.current
     val state by vm.state.collectAsStateWithLifecycle()
     val active by vm.active.collectAsStateWithLifecycle()
@@ -113,8 +113,8 @@ fun HomeRoute(onTab: (String) -> Unit, onBrowse: (String?) -> Unit, onQueued: ()
     LaunchedEffect(clip) { if (clip != null && clip != seen) { seen = clip; if (bulkOpen) vm.bulk.add(Urls.extractAll(Clipboard.text(context))) } }
     LaunchedEffect(focused, bulk) { if (focused) vm.bulk.wake() }
     LaunchedEffect(focused, settings.clipboardWatch) { clip = if (focused && settings.clipboardWatch) Urls.extract(Clipboard.text(context)) else null }
-    HomeScreen(state, active, live, if (settings.keepHistory) recent else emptyList(), remember(recent) { readStorage() }, clip, vm::analyze, vm::clear, { vm.download(it, onQueued) }, onTab, onBrowse, { openDownload(context, it, recent, onPlay, onView) }, bulkOpen, bulk.size, { bulkOpen = !bulkOpen },
-        { BulkPanel(bulk, vm.bulk::add, vm.bulk::remove, vm.bulk::retry, vm.bulk::clear, settings.clipboardWatch) { vm.bulk.download(it); onQueued() } }) {
+    HomeScreen(state, active, live, if (settings.keepHistory) recent else emptyList(), remember(recent) { readStorage() }, clip, { u -> Playlists.only(u)?.let(onPlaylist) ?: vm.analyze(u) }, vm::clear, { vm.download(it, onQueued) }, onTab, onBrowse, { openDownload(context, it, recent, onPlay, onView) }, bulkOpen, bulk.size, { bulkOpen = !bulkOpen },
+        { BulkPanel(bulk, vm.bulk::add, vm.bulk::remove, vm.bulk::retry, vm.bulk::clear, settings.clipboardWatch) { vm.bulk.download(it); QuickWorker.start(context); onQueued() } }) {
         if (update is UpdateState.Available || update is UpdateState.Downloading || update is UpdateState.Ready) Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             UpdatePanel("", true, update, {}, vm::getUpdate, { context.startActivity(vm.installIntent(it)) }, null) {}
             if (update is UpdateState.Available) GhostButton("Bu sürümü atla", { vm.skipUpdate() })
@@ -133,7 +133,7 @@ fun HomeScreen(
     val context = LocalContext.current
     val loading = state is AnalysisState.Loading
     LaunchedEffect(state) { if (state is AnalysisState.Loading) url = state.url }
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 20.dp + LocalBottomSpace.current), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         item {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Hero(loading, live.values.sumOf { it.speed }, if (bulkOpen && !loading) "Hepsini birden koy" else "Zembile ne koyalım?", bulkCount) {
@@ -206,7 +206,7 @@ fun HomeScreen(
 /** Nar panosu: başlık, ipte sallanan zembil ve bağlantı alanı. */
 @Composable
 private fun Hero(busy: Boolean, speed: Long, title: String, fruits: Int, content: @Composable ColumnScope.() -> Unit) = Box(
-    Modifier.fillMaxWidth().clip(RoundedCornerShape(34.dp)).background(Brush.verticalGradient(listOf(NarLight, NarDeep)))
+    Modifier.fillMaxWidth().clip(RoundedCornerShape(34.dp)).background(Brush.verticalGradient(listOf(NarLight, NarDeep))).then(if (LocalGlass.current) Modifier.glassRim(RoundedCornerShape(34.dp), .5f, .16f) else Modifier)
 ) {
     HeroBasket(busy, fruits, Modifier.align(Alignment.TopEnd).padding(end = 18.dp).size(112.dp, 142.dp))
     Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -253,7 +253,7 @@ private val BasketShade = Color(0xFFC98638)
 /** Yalnızca o türü arar, desteklenen siteleri gösterir. */
 @Composable
 private fun KindTile(kind: MediaKind, title: String, text: String, modifier: Modifier, onClick: () -> Unit) = Row(
-    modifier.clip(CardShape).background(nova.surface).clickable(role = Role.Button, onClick = onClick).padding(14.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically
+    modifier.glassCard(CardShape).clickable(role = Role.Button, onClick = onClick).padding(14.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically
 ) {
     Badge(kind.icon(), kind.color())
     Column { Text(title, style = MaterialTheme.typography.titleSmall, color = nova.text); Text(text, style = MaterialTheme.typography.bodySmall, color = nova.muted) }
@@ -272,7 +272,7 @@ private fun MiniRow(d: DownloadEntity, live: LiveProgress?, onClick: () -> Unit)
 }
 
 @Composable
-private fun RecentCard(d: DownloadEntity, onClick: () -> Unit, modifier: Modifier) = Column(modifier.width(150.dp).clip(CardShape).background(nova.surface).clickable(role = Role.Button, onClick = onClick)) {
+private fun RecentCard(d: DownloadEntity, onClick: () -> Unit, modifier: Modifier) = Column(modifier.width(150.dp).glassCard(CardShape).clickable(role = Role.Button, onClick = onClick)) {
     Thumb(d.thumbModel(), d.kind, Modifier.fillMaxWidth().height(104.dp), d.imageHeaders())
     Column(Modifier.padding(horizontal = 14.dp, vertical = 11.dp)) {
         Text(d.fileName.ifBlank { d.title }, style = MaterialTheme.typography.titleSmall, color = nova.text, maxLines = 1, overflow = TextOverflow.Ellipsis)

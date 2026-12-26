@@ -1,0 +1,71 @@
+package com.nova.downloader
+
+import android.content.Context
+import android.content.Intent
+import android.os.Bundle
+import android.widget.Toast
+import androidx.activity.ComponentActivity
+import androidx.hilt.work.HiltWorker
+import androidx.lifecycle.lifecycleScope
+import androidx.work.CoroutineWorker
+import androidx.work.ExistingWorkPolicy
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.OutOfQuotaPolicy
+import androidx.work.WorkManager
+import androidx.work.WorkerParameters
+import com.nova.downloader.core.Playlists
+import com.nova.downloader.core.SettingsRepository
+import com.nova.downloader.core.Urls
+import com.nova.downloader.engine.Notices
+import dagger.assisted.Assisted
+import dagger.assisted.AssistedInject
+import dagger.hilt.android.AndroidEntryPoint
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import javax.inject.Inject
+
+/** Paylaş menüsündeki "Zembil ile hemen indir": uygulamayı açmadan, ayardaki kaliteyle indirmeye başlar. */
+@AndroidEntryPoint
+class QuickDownloadActivity : ComponentActivity() {
+    @Inject lateinit var bulk: BulkList
+    @Inject lateinit var settings: SettingsRepository
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        val text = intent.getStringExtra(Intent.EXTRA_TEXT)
+        val urls = Urls.extractAll(text)
+        // Bütün bir listeyi sormadan indirmek yerine seçim ekranı açılır.
+        if (urls.size == 1 && Playlists.only(urls[0]) != null) {
+            startActivity(Intent(this, MainActivity::class.java).setAction(Intent.ACTION_SEND).putExtra(Intent.EXTRA_TEXT, urls[0]).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            finish(); return
+        }
+        lifecycleScope.launch {
+            val quality = settings.settings.first().quickQuality
+            val message = if (urls.isEmpty()) "Paylaşılan metinde bağlantı yok." else if (!bulk.quick(urls, quality)) "Zembil: toplu liste dolu, önce listeyi boşalt" else {
+                QuickWorker.start(applicationContext)
+                "Zembil indiriyor: ${quality.label}"
+            }
+            Toast.makeText(applicationContext, message, Toast.LENGTH_SHORT).show()
+            finish()
+        }
+    }
+}
+
+/** İndirilmesi istenen bağlantıları uygulama ekranda değilken de okuyup kuyruğa koyar. */
+@HiltWorker
+class QuickWorker @AssistedInject constructor(@Assisted context: Context, @Assisted params: WorkerParameters, private val bulk: BulkList, private val notices: Notices) : CoroutineWorker(context, params) {
+    override suspend fun getForegroundInfo() = notices.reading()
+
+    override suspend fun doWork(): Result {
+        runCatching { setForeground(getForegroundInfo()) }
+        // Okunamayan bağlantı Toplu link listesinde hatasıyla durur; oradan yeniden denenebilir.
+        bulk.finish().forEach { notices.unread(it.url, it.error!!) }
+        return Result.success()
+    }
+
+    companion object {
+        fun start(c: Context) {
+            WorkManager.getInstance(c).enqueueUniqueWork("nova-hemen", ExistingWorkPolicy.APPEND_OR_REPLACE, OneTimeWorkRequestBuilder<QuickWorker>().setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST).build())
+        }
+    }
+}

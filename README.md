@@ -10,6 +10,10 @@ Adı, eskiden pencereden iple sarkıtılan hasır sepetten gelir. 2.0 öncesinde
 - **Video:** HTML5, HLS ve DASH kaynakları; yalnızca gerçekten var olan kaliteler; MP4/MKV/WebM; MP3/M4A/AAC/FLAC/WAV; SRT/VTT altyazı.
 - **Görsel:** Özgün boyutu tercih etme, çözünürlük okuma, yinelenenleri gizleme, çoklu seçim, ZIP, Pixiv ve DeviantArt'a dahili tarayıcıda kendi hesabınla giriş.
 - **Toplu link:** Fotoğraf ve video bağlantılarını karışık ekleyip hepsini tek seferde indirme.
+- **Paylaş, hemen insin:** Paylaş menüsündeki "Zembil ile hemen indir", uygulamayı açmadan ayardaki kaliteyle indirir.
+- **Oynatma listesi:** YouTube listesinin tamamı açılır (en çok 500 video), istenenler işaretlenip indirilir.
+- **Müzik bilgisi:** MP3 dosyalarına kapak, parça ve sanatçı adı yazılır.
+- **Kilitli klasör:** Seçilen dosyalar uygulamanın özel alanına taşınır, parmak izi ya da ekran kilidiyle açılır. Uygulama kaldırılırsa bu dosyalar da silinir.
 - **İndirme motoru:** Çok bağlantı, HTTP Range, kaldığı yerden devam, kuyruk, öncelik, hız sınırı, yeniden deneme.
 - **Kitaplık, oynatıcı, tarayıcı, açık/koyu tema ve tablet düzeni.**
 - **Güncelleme:** Yeni sürümü GitHub'dan bulur, SHA-256 ile doğrular; kurulumu Android onaylatır.

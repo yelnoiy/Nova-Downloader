@@ -110,14 +110,14 @@ class ScreensTest {
         assertEquals(listOf("https://www.deviantart.com/users/login", "https://accounts.pixiv.net/login"), opened)
     }
     @Test fun `suren indirmeler`() = show("indirmeler-koyu") { Downloads(0) }
+    // Alt pencere ve onay kutusu ayrı pencerelerde açılır; en üstteki pencere çizilir.
+    private fun top(name: String) = rule.runOnUiThread {
+        val g = Class.forName("android.view.WindowManagerGlobal"); val views = g.getMethod("getWindowViews").invoke(g.getMethod("getInstance").invoke(null)) as List<*>
+        val v = views.map { it as android.view.View }.last { it.width > 0 }; val b = android.graphics.Bitmap.createBitmap(v.width, v.height, android.graphics.Bitmap.Config.ARGB_8888); v.draw(android.graphics.Canvas(b))
+        java.io.File("build/ekranlar/$name.png").outputStream().use { b.compress(android.graphics.Bitmap.CompressFormat.PNG, 90, it) }
+    }
     @Test fun `dosya secenekleri ve silme onayi`() {
         show("secenekler") { Downloads(1) }
-        // Alt pencere ve onay kutusu ayrı pencerelerde açılır; en üstteki pencere çizilir.
-        fun top(name: String) = rule.runOnUiThread {
-            val g = Class.forName("android.view.WindowManagerGlobal"); val views = g.getMethod("getWindowViews").invoke(g.getMethod("getInstance").invoke(null)) as List<*>
-            val v = views.map { it as android.view.View }.last { it.width > 0 }; val b = android.graphics.Bitmap.createBitmap(v.width, v.height, android.graphics.Bitmap.Config.ARGB_8888); v.draw(android.graphics.Canvas(b))
-            java.io.File("build/ekranlar/$name.png").outputStream().use { b.compress(android.graphics.Bitmap.CompressFormat.PNG, 90, it) }
-        }
         rule.onAllNodes(androidx.compose.ui.test.hasContentDescription("Seçenekler"))[0].performClick(); repeat(5) { rule.mainClock.advanceTimeBy(300); org.robolectric.shadows.ShadowLooper.idleMainLooper() }; top("secenekler")
         rule.onNodeWithText("Dosyayı sil").performClick(); repeat(5) { rule.mainClock.advanceTimeBy(300); org.robolectric.shadows.ShadowLooper.idleMainLooper() }; top("silme-onayi")
         rule.onNodeWithText("Dosya silinsin mi?").assertExists()
@@ -197,6 +197,35 @@ class ScreensTest {
         val a = com.nova.downloader.browser.MediaSniffer::address
         assertEquals("https://www.google.com/search?q=kedi+foto%C4%9Fraf%C4%B1", a(" kedi fotoğrafı ", SearchEngine.GOOGLE))
         assertEquals("https://site.com", a("site.com", SearchEngine.GOOGLE)); assertNull(a(" ", SearchEngine.GOOGLE))
+    }
+    private val list = com.nova.downloader.adapters.Playlist("Lineer Cebir Dersleri", "Matematik Kanalı", List(12) { com.nova.downloader.adapters.PlaylistItem(it + 1, "https://www.youtube.com/watch?v=v$it", if (it == 2) "[Private video]" else "Ders ${it + 1}: Vektör uzayları ve doğrusal bağımsızlık", "Matematik Kanalı", 2400L + it * 61, null, if (it == 2) "Gizli video" else null) }, 12)
+    @Test fun `listeden secilir`() {
+        var got: Triple<List<Int>, BulkQuality, Boolean>? = null
+        show("liste") { PlaylistScreen(PlaylistState(list), {}, {}) { p, q, n -> got = Triple(p.map { it.index }, q, n) } }
+        rule.onNodeWithText("11 videoyu indir").assertIsDisplayed()
+        rule.onNodeWithText("1. Ders 1", substring = true).performClick(); rule.onNodeWithText("Ses (MP3)").performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick); rule.mainClock.advanceTimeBy(300)
+        rule.onNodeWithText("10 sesi indir").performClick(); assertEquals(Triple(listOf(2) + (4..12), BulkQuality.AUDIO, true), got)
+        rule.onNodeWithText("Seçimi kaldır").performClick(); rule.mainClock.advanceTimeBy(300); rule.onNodeWithText("Video seç").assertIsNotEnabled()
+        rule.onNodeWithText("Tümünü seç").performClick(); rule.mainClock.advanceTimeBy(300); rule.onNodeWithText("11 sesi indir").assertExists()
+    }
+    @Test fun `liste hatasi`() { var again = 0; show("liste-hata", ThemeMode.LIGHT) { PlaylistScreen(PlaylistState(error = "Bu liste boş ya da gizli."), {}, { again++ }) { _, _, _ -> } }; rule.onNodeWithText("Yeniden dene").performClick(); assertEquals(1, again) }
+    private val locked = listOf(VaultItem("a.mp4", "Tatil [1080p].mp4", "Tatil", MediaKind.VIDEO, 210_000_000, quality = "1080p"), VaultItem("b.jpg", "Kimlik.jpg", "Kimlik", MediaKind.IMAGE, 2_400_000))
+    @Test fun `kilitli klasor`() {
+        var out: VaultItem? = null; var added = emptyList<Long>()
+        show("kilitli") { VaultScreen(locked, done, null, {}, {}, {}, { added = it.map { d -> d.id } }, { out = it }, {}, { java.io.File("yok") }) }
+        rule.onNodeWithText(VAULT_WARNING).assertIsDisplayed()
+        fun settle() = repeat(5) { rule.mainClock.advanceTimeBy(300); org.robolectric.shadows.ShadowLooper.idleMainLooper() }
+        rule.onAllNodesWithContentDescription("Seçenekler")[1].performClick(); settle(); rule.onNodeWithText("Kilitten çıkar").performClick(); settle(); assertEquals("b.jpg", out!!.file)
+        rule.onNodeWithContentDescription("Kitaplıktan ekle").performClick(); settle(); top("kilitli-ekle")
+        rule.onAllNodesWithText("ses kaydı.mp3").onLast().performClick(); rule.mainClock.advanceTimeBy(300); rule.onNodeWithText("1 dosyayı kilitle").performClick(); assertEquals(listOf(13L), added)
+    }
+    @Test fun `kilitli klasor kapali`() { var asked = 0; show("kilitli-kapali", ThemeMode.LIGHT) { VaultLocked(null, {}, { asked++ }) }; rule.onNodeWithText("Kilidi aç").performClick(); assertEquals(1, asked) }
+    @Test fun `dosya kilitlenmeden once sorulur`() {
+        val acts = mutableListOf<Action>()
+        show("kilitle-onay") { DownloadsScreen(active, done, live, { a, _ -> acts += a }, {}, {}, {}, {}, {}, 1) }
+        fun settle() = repeat(5) { rule.mainClock.advanceTimeBy(300); org.robolectric.shadows.ShadowLooper.idleMainLooper() }
+        rule.onAllNodesWithContentDescription("Seçenekler")[0].performClick(); settle(); rule.onNodeWithText("Kilitli klasöre taşı").performClick(); settle(); top("kilitle-onay"); assertTrue(acts.isEmpty())
+        rule.onNodeWithText("Kilitle").performClick(); assertEquals(listOf(Action.LOCK), acts)
     }
     @Test fun `logo`() = show("logo") { androidx.compose.foundation.layout.Column { for (id in listOf(R.mipmap.ic_launcher, com.nova.downloader.engine.R.drawable.ic_nova_notice)) androidx.compose.ui.viewinterop.AndroidView({ c -> android.widget.ImageView(c).apply { setImageResource(id) } }, Modifier.size(200.dp)) } }
 }
