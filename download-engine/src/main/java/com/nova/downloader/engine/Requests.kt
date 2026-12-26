@@ -44,7 +44,7 @@ object Requests {
             url = c.quality?.directUrl?.takeIf { direct || c.source.transport == Transport.YTDLP } ?: c.source.url, pageUrl = m.pageUrl, title = title, fileName = name,
             folder = if (c.asMovie) Names.sanitize(m.title) else "", kind = kind, transport = if (direct) Transport.HTTP else Transport.YTDLP,
             thumbnail = c.source.thumbnail ?: m.thumbnail, platform = m.platform, quality = c.audio?.ext?.uppercase() ?: label, headers = headersToJson(c.source.headers),
-            options = if (direct) "{}" else YtOptions(selector(c), c.container, c.audio, c.subtitles, c.autoSubtitles, c.subtitleFormat, c.source.playlistItem,
+            options = if (direct) "{}" else YtOptions(selector(c), c.container, c.audio, c.subtitles.takeIf { c.audio == null }.orEmpty(), c.autoSubtitles, c.subtitleFormat, c.source.playlistItem,
                 size,
                 (c.source.track ?: title).takeIf { c.audio != null }, (c.source.artist ?: m.author).takeIf { c.audio != null }, (c.source.thumbnail ?: m.thumbnail).takeIf { c.audio != null },
                 s.subtitle.code.takeIf { it.isNotEmpty() && c.wish && c.audio == null && c.subtitles.isEmpty() }, c.clip?.start, c.clip?.end).toJson(),

@@ -37,7 +37,7 @@ import javax.inject.Inject
 
 private fun paste(c: Context) = PendingIntent.getActivity(c, 5, Intent(c, PasteActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
 
-/** Bildirim panelindeki (Redmi'de denetim merkezi) "Yapıştır, indir" düğmesi. */
+/** Bildirim panelindeki (Redmi'de denetim merkezi) "Zembil ile indir" düğmesi. */
 class PasteTile : TileService() {
     override fun onStartListening() {
         qsTile?.apply { state = Tile.STATE_INACTIVE; if (Build.VERSION.SDK_INT >= 29) subtitle = "Kopyaladığın iner"; updateTile() }

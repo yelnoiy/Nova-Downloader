@@ -143,6 +143,20 @@ class BulkTest {
         paste("https://127.0.0.1:1/p/pano"); assertEquals("Zembil indiriyor: En iyi", ShadowToast.getTextOfLatestToast())
     }
 
+    @Test fun `ayardaki altyazi toplu indirmede ve listede de istenir`() {
+        val s = NovaSettings(subtitle = SubtitleLang.TR); fun wish(e: com.nova.downloader.database.DownloadEntity) = com.nova.downloader.engine.YtOptions.fromJson(e.options).wish
+        val v = mixed.videos[0].copy(transport = Transport.YTDLP)
+        assertEquals("tr", wish(BulkList.entities(mixed.copy(videos = listOf(v), images = emptyList()), BulkQuality.BEST, s).single()))
+        assertEquals("tr", wish(playlistEntities(listOf(com.nova.downloader.adapters.PlaylistItem(1, "https://www.youtube.com/watch?v=v1", "Ders", "Hoca", 60, null)), BulkQuality.P720, false, s).single()))
+    }
+
+    @Test fun `odak gelmezse gorunmez pencere kapanir`() {
+        val c = Robolectric.buildActivity(PasteActivity::class.java).create().start().resume()
+        val end = System.currentTimeMillis() + 10_000
+        while (!c.get().isFinishing && System.currentTimeMillis() < end) { Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(200)); Thread.sleep(20) }
+        assertTrue(c.get().isFinishing)
+    }
+
     @Test fun `listeden secilenler kendi adresleriyle siralanir`() {
         val p = listOf(3, 11).map { com.nova.downloader.adapters.PlaylistItem(it, "https://www.youtube.com/watch?v=v$it", "Ders $it", "Hoca", 60, null) }
         val e = playlistEntities(p, BulkQuality.P720, true, NovaSettings())

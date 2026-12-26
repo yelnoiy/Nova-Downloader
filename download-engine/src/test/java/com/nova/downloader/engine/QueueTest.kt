@@ -217,6 +217,23 @@ class QueueTest {
         assertTrue(allArgs.any { ("--sub-langs" to "tr,tr-TR") in it && ("--write-auto-subs" to null) in it })
     }
 
+    @Test fun `bolum indirirken geri cevrilen istek yeniden denenir`() = runBlocking {
+        val dir = tmp.newFolder(); var runs = 0
+        val yt = object : YtDlp {
+            override suspend fun run(url: String, args: List<Pair<String, String?>>, js: Boolean, onLine: ((String) -> Unit)?): String {
+                if (++runs < 3) { dir.resolve("media.webm").writeText("yarım"); throw Errors.fromYtDlp("Server returned 403 Forbidden (access denied)\nERROR: ffmpeg exited with code 1") }
+                dir.resolve("media.mp4").writeText("video"); return ""
+            }
+            override suspend fun version() = ""; override suspend fun update() = false
+        }
+        val none = object : SessionStore { override fun cookieHeader(url: String): String? = null; override fun clear() {} }
+        val task = YtDlpTask(yt, CookieFile(androidx.test.core.app.ApplicationProvider.getApplicationContext(), none), InfoCache(tmp.newFolder()) { 0 })
+        assertEquals(listOf("media.mp4"), task.download("https://a.com", emptyMap(), YtOptions(start = 5), dir, 1, 1, 0) { _, _, _ -> }.map { it.name }); assertEquals(3, runs)
+        runs = -9
+        val e = runCatching { task.download("https://a.com", emptyMap(), YtOptions(start = 5), dir, 1, 1, 0) { _, _, _ -> } }.exceptionOrNull() as NovaException
+        assertEquals(ErrorKind.FORBIDDEN, e.kind); assertEquals(-6, runs)
+    }
+
     @Test fun `donusturme ayri sirada teker teker calisir`() = runBlocking {
         val gate = CompletableDeferred<Unit>(); var now = 0; var most = 0
         convert = { d -> now++; most = maxOf(most, now); gate.await(); now--; d.mkdirs(); d.resolve("sonuc.mp3").apply { writeText("ses") } }

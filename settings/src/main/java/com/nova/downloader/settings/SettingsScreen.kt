@@ -135,9 +135,9 @@ fun SettingsScreen(
                 Choices(listOf(0L to "Sınırsız", 512L shl 10 to "512 KB/sn", 1L shl 20 to "1 MB/sn", 3L shl 20 to "3 MB/sn", 10L shl 20 to "10 MB/sn"), s.speedLimit) { v -> set { it.copy(speedLimit = v) } }
                 SwitchRow("Yalnızca Wi-Fi", "Mobil veride indirmeler bekler.", s.network == NetworkPolicy.WIFI_ONLY) { v -> set { it.copy(network = if (v) NetworkPolicy.WIFI_ONLY else NetworkPolicy.ANY) } }
                 SwitchRow("Otomatik devam ettir", "Ağ gelince ya da uygulama açılınca kaldığı yerden sürer.", s.autoResume) { v -> set { it.copy(autoResume = v) } }
-                Label("Paylaşınca inecek kalite", null)
+                Label("Sormadan inecek kalite", null)
                 Choices(com.nova.downloader.core.BulkQuality.entries.map { it to it.label }, s.quickQuality) { v -> set { it.copy(quickQuality = v) } }
-                Text("Başka uygulamada Paylaş'a, ardından \"Zembil ile hemen indir\"e basınca sorulmadan bu kalite iner.", style = MaterialTheme.typography.bodySmall, color = nova.muted)
+                Text("Paylaş menüsündeki \"Zembil ile hemen indir\", bildirim paneli düğmesi ve widget bu kaliteyi indirir.", style = MaterialTheme.typography.bodySmall, color = nova.muted)
                 Label("Videoyla inecek altyazı", null)
                 Choices(com.nova.downloader.core.SubtitleLang.entries.map { it to it.label }, s.subtitle) { v -> set { it.copy(subtitle = v) } }
                 Text("Videoda bu dil varsa altyazı dosyası da iner. Kendi altyazısı yoksa sitenin otomatik altyazısı alınır.", style = MaterialTheme.typography.bodySmall, color = nova.muted)
@@ -146,9 +146,9 @@ fun SettingsScreen(
         }
         item {
             Group("Kısayollar", NovaIcons.Paste, nova.audio) {
-                Text("Bağlantıyı kopyala, düğmeye bas: Zembil açılmadan iner.", style = MaterialTheme.typography.bodyMedium, color = nova.muted)
+                Text("Bağlantıyı kopyala, düğmeye bas: Zembil açılmadan, yukarıda seçtiğin kaliteyle iner.", style = MaterialTheme.typography.bodyMedium, color = nova.muted)
                 GhostButton("Bildirim paneline ekle", onTile, Modifier.fillMaxWidth(), NovaIcons.Download)
-                Text("Kendiliğinden eklenmezse: ekranın üstünden denetim merkezini aç, düzenle simgesine bas ve Zembil'i düğmelerin arasına ekle.", style = MaterialTheme.typography.bodySmall, color = nova.muted)
+                Text("Kendiliğinden eklenmezse: denetim merkezini aç, düzenle simgesine bas. Uygulama geçişleri bölümünde Zembil ile indir'in artısına dokun.", style = MaterialTheme.typography.bodySmall, color = nova.muted)
                 GhostButton("Ana ekrana widget ekle", onWidget, Modifier.fillMaxWidth(), NovaIcons.Home)
                 Text("Kendiliğinden eklenmezse: ana ekranda boş bir yere basılı tut, Widget'lar bölümünden Zembil'i seç.", style = MaterialTheme.typography.bodySmall, color = nova.muted)
             }

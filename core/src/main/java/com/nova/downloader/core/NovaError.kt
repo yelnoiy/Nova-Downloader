@@ -76,6 +76,8 @@ object Errors {
             "unsupported url" in t || "no video" in t || "no media" in t || "requested format is not available" in t -> ErrorKind.UNSUPPORTED
             "sign in" in t || "log in" in t || "login" in t || "cookies" in t || "private" in t || "registered users" in t -> ErrorKind.LOGIN_REQUIRED
             http != null -> fromHttp(http).kind
+            // Bölüm indirirken isteği FFmpeg yapar; sunucunun yanıtı onun satırlarında kalır.
+            "ffmpeg exited" in t -> if ("403 Forbidden" in output) ErrorKind.FORBIDDEN else ErrorKind.NETWORK
             "timed out" in t -> ErrorKind.TIMEOUT
             "no space left" in t -> ErrorKind.STORAGE_FULL
             "is not a valid url" in t -> ErrorKind.INVALID_URL

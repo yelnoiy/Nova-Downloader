@@ -282,12 +282,21 @@ class YtDlpTask @Inject constructor(private val yt: YtDlp, private val cookies: 
         }
         // Kaliteler hâlâ okunuyorsa aynı siteyi ikinci kez okumak yerine o sonuç beklenir.
         withTimeoutOrNull(60_000) { infos.await(url) }
-        val info = infos.find(url, opt.playlistItem)
-        try { attempt(info) } catch (e: NovaException) {
-            // Analizden kalan adreslerin süresi dolmuş olabilir; bu kez site baştan okunur.
-            if (info == null || e.kind in setOf(ErrorKind.STORAGE_FULL, ErrorKind.DRM)) throw e
-            info.delete()
-            attempt(null)
+        suspend fun whole() {
+            val info = infos.find(url, opt.playlistItem)
+            try { attempt(info) } catch (e: NovaException) {
+                // Analizden kalan adreslerin süresi dolmuş olabilir; bu kez site baştan okunur.
+                if (info == null || e.kind in setOf(ErrorKind.STORAGE_FULL, ErrorKind.DRM)) throw e
+                info.delete()
+                attempt(null)
+            }
+        }
+        // Bölümü FFmpeg alır ve o, yt-dlp gibi kendisi yeniden denemez; site ara sıra tek bir isteği geri çevirir.
+        var left = if (opt.clipped) 2 else 0
+        while (true) try { whole(); break } catch (e: NovaException) {
+            if (left-- == 0 || "ffmpeg exited" !in e.detail.orEmpty()) throw e
+            dir.listFiles().orEmpty().filter { it.isFile }.forEach { it.delete() }
+            delay(2000)
         }
         val files = dir.listFiles().orEmpty().filter { it.isFile && it.length() > 0 && FileTypes.extOf(it.name).let { e -> e !in setOf("part", "ytdl", "temp", "") } }
         val media = files.filter { FileTypes.extOf(it.name) in FileTypes.video + FileTypes.audio }.maxByOrNull { it.length() }

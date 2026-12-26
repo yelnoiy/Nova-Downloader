@@ -23,6 +23,7 @@ import dagger.assisted.AssistedInject
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
 import javax.inject.Inject
 
 /** Bütün bir oynatma listesi sormadan indirilmez; seçim ekranı açılır. */
@@ -68,7 +69,14 @@ class PasteActivity : InstantActivity() {
     // Android panoyu yalnızca odaktaki pencereye verir; onCreate sırasında pano boş görünür.
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
-        if (!hasFocus || read) return
+        if (hasFocus) go()
+    }
+
+    // Odak hiç gelmezse görünmez pencere ekranın üstünde kalıp dokunmaları yutmasın.
+    override fun onResume() { super.onResume(); lifecycleScope.launch { delay(2500); go() } }
+
+    private fun go() {
+        if (read) return
         read = true
         start(Clipboard.text(this), "Panoda bağlantı yok. Önce indireceğin bağlantıyı kopyala.")
     }

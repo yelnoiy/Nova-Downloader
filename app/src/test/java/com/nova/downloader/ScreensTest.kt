@@ -151,7 +151,7 @@ class ScreensTest {
         rule.onNodeWithContentDescription("Bitiş").performTextReplacement("1234"); rule.mainClock.advanceTimeBy(500); save("bolum")
         rule.onNodeWithText("Bölümü indir").performClick(); assertEquals(com.nova.downloader.engine.Clip(750, 754), c!!.clip)
     }
-    @Test @Config(qualifiers = "w400dp-h2900dp-xhdpi") fun `yeni ayarlar`() {
+    @Test @Config(qualifiers = "w400dp-h3200dp-xhdpi") fun `yeni ayarlar`() {
         var s = NovaSettings(); val asked = mutableListOf<String>()
         show("ayarlar-yeni") { SettingsScreen(s, { f -> s = f(s) }, storage, {}, {}, {}, {}, "2.2.0", true, UpdateState.Idle, {}, {}, {}, "", false, {}, null, {}, {}, { asked += "panel" }, { asked += "widget" }) }
         rule.onNodeWithText("Bildirim paneline ekle").performClick(); rule.onNodeWithText("Ana ekrana widget ekle").performClick(); assertEquals(listOf("panel", "widget"), asked)
@@ -165,7 +165,7 @@ class ScreensTest {
         for (x in Accent.entries - Accent.WALLPAPER) for (m in listOf(ThemeMode.DARK, ThemeMode.LIGHT)) { a = x; t = m; androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications(); rule.mainClock.advanceTimeBy(900); save("renk-${x.name}-${if (m == ThemeMode.DARK) "koyu" else "acik"}") }
     }
     @Test fun `kitaplik`() = show("kitaplik-acik", ThemeMode.LIGHT) { Downloads(1) }
-    @Test @Config(qualifiers = "w400dp-h2900dp-xhdpi") fun `ayarlar`() = show("ayarlar-koyu") {
+    @Test @Config(qualifiers = "w400dp-h3200dp-xhdpi") fun `ayarlar`() = show("ayarlar-koyu") {
         SettingsScreen(NovaSettings(), {}, storage, {}, {}, {}, {}, "1.0.0", true, UpdateState.Available(UpdateInfo(2, "1.1.0", "Daha hızlı analiz.", "a.apk", 90_000_000, "")), {}, {}, {}, "2025.11.12", false, {}, null, {})
     }
     @Test fun `kitaplik arama ve siralama`() {
@@ -189,12 +189,12 @@ class ScreensTest {
         rule.onNodeWithText("5 dosya indirildi").assertExists(); rule.onNodeWithText("Tatil_1.jpg").assertExists(); rule.onNodeWithText("5 indirildi, 1 indirilemedi").assertExists()
         rule.mainClock.advanceTimeBy(4_500); rule.waitForIdle(); assertEquals(listOf(ok, one), seen)
     }
-    @Test @Config(qualifiers = "w400dp-h2900dp-xhdpi") fun `gecmis kapatilir`() {
+    @Test @Config(qualifiers = "w400dp-h3200dp-xhdpi") fun `gecmis kapatilir`() {
         var s = NovaSettings()
         show("ayar-gecmis") { SettingsScreen(s, { f -> s = f(s) }, storage, {}, {}, {}, {}, "2.0.2", true, UpdateState.Idle, {}, {}, {}, "", false, {}, null, {}) }
         rule.onNodeWithText("İndirme geçmişini tut").performClick(); assertFalse(s.keepHistory)
     }
-    @Test @Config(qualifiers = "w400dp-h2900dp-xhdpi") fun `gorsel klasoru secilir`() {
+    @Test @Config(qualifiers = "w400dp-h3200dp-xhdpi") fun `gorsel klasoru secilir`() {
         var s = NovaSettings(folderUri = "u", folderLabel = "IDM", imageFolderUri = "x", imageFolderLabel = "X"); var asked = 0
         show("ayar-klasor") { SettingsScreen(s, { f -> s = f(s) }, storage, {}, {}, {}, {}, "2.0.6", true, UpdateState.Idle, {}, {}, {}, "", false, {}, null, {}, { asked++ }) }
         rule.onNodeWithText("Görsel klasörü seç").performClick(); assertEquals(1, asked)
@@ -232,7 +232,7 @@ class ScreensTest {
         assertEquals(listOf(listOf("https://www.instagram.com/p/a/", "https://youtu.be/b")), added)
         rule.onNodeWithContentDescription("Panodan yapıştır").performClick(); rule.mainClock.advanceTimeBy(300); rule.onNodeWithText("Panoda bağlantı yok.").assertIsDisplayed()
     }
-    @Test @Config(qualifiers = "w400dp-h2900dp-xhdpi") fun `arama motoru secilir`() {
+    @Test @Config(qualifiers = "w400dp-h3200dp-xhdpi") fun `arama motoru secilir`() {
         var s = NovaSettings()
         show("ayar-arama") { SettingsScreen(s, { f -> s = f(s) }, storage, {}, {}, {}, {}, "2.0.8", true, UpdateState.Idle, {}, {}, {}, "", false, {}, null, {}) }
         rule.onNodeWithText("Yandex").performClick(); assertEquals(SearchEngine.YANDEX, s.search)

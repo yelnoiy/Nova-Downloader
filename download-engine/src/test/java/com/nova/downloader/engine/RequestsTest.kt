@@ -34,6 +34,8 @@ class RequestsTest {
         fun wish(c: VideoChoice, s: NovaSettings = tr) = YtOptions.fromJson(make(c, s).options).wish
         val c = VideoChoice(yt, yt.qualities[0])
         assertEquals("tr", wish(c)); assertEquals(null, wish(c, NovaSettings())); assertEquals(null, wish(c.copy(wish = false))); assertEquals(null, wish(c.copy(subtitles = listOf("en")))); assertEquals(null, wish(c.copy(audio = AudioFormat.MP3)))
+        // Ses indirilirken ekranda seçili kalan altyazı istenmez; yoksa boş yere "alınamadı" denir.
+        assertEquals(emptyList<String>(), YtOptions.fromJson(make(c.copy(audio = AudioFormat.MP3, subtitles = listOf("tr")), tr).options).subtitles)
     }
 
     @Test fun `kalitenin kendi listesi indirilir`() {
