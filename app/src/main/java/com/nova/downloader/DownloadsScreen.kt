@@ -150,7 +150,7 @@ fun DownloadsScreen(
             else {
                 full {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(Format.speed(live.values.sumOf { it.speed }), Modifier.weight(1f).padding(start = 6.dp), style = MaterialTheme.typography.headlineMedium, color = nova.text)
+                        Text(Format.speed(live.values.sumOf { it.speed }), Modifier.weight(1f).padding(start = 6.dp), style = MaterialTheme.typography.titleLarge, color = nova.text, maxLines = 1)
                         if (active.any { it.status == DownloadStatus.PAUSED }) GhostButton("Sürdür", onResumeAll, icon = NovaIcons.Play)
                         if (active.any { it.status in setOf(DownloadStatus.RUNNING, DownloadStatus.QUEUED) }) GhostButton("Duraklat", onPauseAll, icon = NovaIcons.Pause)
                     }
