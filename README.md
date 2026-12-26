@@ -9,6 +9,7 @@ Adı, eskiden pencereden iple sarkıtılan hasır sepetten gelir. 2.0 öncesinde
 - **Tek bağlantı analizi:** Yapıştırılan, paylaşılan veya dahili tarayıcıdan gelen bağlantının türünü bulur ve doğru bölümü açar.
 - **Video:** HTML5, HLS ve DASH kaynakları; yalnızca gerçekten var olan kaliteler; MP4/MKV/WebM; MP3/M4A/AAC/FLAC/WAV; SRT/VTT altyazı.
 - **Görsel:** Özgün boyutu tercih etme, çözünürlük okuma, yinelenenleri gizleme, çoklu seçim, ZIP, Pixiv ve DeviantArt'a dahili tarayıcıda kendi hesabınla giriş.
+- **Toplu link:** Fotoğraf ve video bağlantılarını karışık ekleyip hepsini tek seferde indirme.
 - **İndirme motoru:** Çok bağlantı, HTTP Range, kaldığı yerden devam, kuyruk, öncelik, hız sınırı, yeniden deneme.
 - **Kitaplık, oynatıcı, tarayıcı, açık/koyu tema ve tablet düzeni.**
 - **Güncelleme:** Yeni sürümü GitHub'dan bulur, SHA-256 ile doğrular; kurulumu Android onaylatır.

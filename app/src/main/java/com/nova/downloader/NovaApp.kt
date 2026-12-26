@@ -64,6 +64,9 @@ class NovaApp : Application(), Configuration.Provider, ImageLoaderFactory {
     override fun onCreate() {
         super.onCreate()
         launcher.watch()
+        // 2.0.9'da kaldırılan fotoğraf baloncuğundan kalanlar.
+        getSystemService(android.app.NotificationManager::class.java).deleteNotificationChannel("toplayici")
+        java.io.File(filesDir, "toplanan.json").delete()
         CoroutineScope(SupervisorJob() + Dispatchers.Default).launch { manager.recover() }
         CoroutineScope(Dispatchers.IO).launch { try { yt.prepare() } catch (_: Exception) { /* İlk kullanımda yeniden denenir ve hata orada gösterilir. */ } }
         val daily = PeriodicWorkRequestBuilder<UpkeepWorker>(1, TimeUnit.DAYS)

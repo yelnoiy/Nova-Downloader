@@ -109,6 +109,9 @@ object Urls {
     /** Paylaşılan metnin içindeki ilk bağlantı. */
     fun extract(text: String?): String? = text?.let { find.find(it)?.value?.trimEnd('.', ',', ')', ';', '!') }?.takeIf(::isValid)
 
+    /** Metindeki bütün bağlantılar, sırasıyla ve yinelenmeden. */
+    fun extractAll(text: String?): List<String> = text?.let { find.findAll(it).map { m -> m.value.trimEnd('.', ',', ')', ';', '!') }.filter(::isValid).distinct().toList() }.orEmpty()
+
     fun normalize(input: String): String? {
         val t = input.trim()
         extract(t)?.let { return it }

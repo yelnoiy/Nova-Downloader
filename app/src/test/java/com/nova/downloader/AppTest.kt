@@ -39,6 +39,19 @@ class AppTest {
         ActivityScenario.launch(MainActivity::class.java).use { waitText("Zembile ne koyalım?"); rule.onNodeWithText("Video ara").performClick(); waitText("Videoyu bul"); tab("Ana Sayfa"); waitText("Zembile ne koyalım?") }
     }
 
+    @Test fun `toplu bolum acikken kopyalanan baglanti eklenir`() {
+        val c = ApplicationProvider.getApplicationContext<android.app.Application>().getSystemService(android.content.ClipboardManager::class.java)
+        fun copy(t: String) = c.setPrimaryClip(android.content.ClipData.newPlainText("", t))
+        copy("https://127.0.0.1:1/once")
+        ActivityScenario.launch(MainActivity::class.java).use { s ->
+            fun back() { s.onActivity { it.window.decorView.dispatchWindowFocusChanged(false) }; rule.waitForIdle(); s.onActivity { it.window.decorView.dispatchWindowFocusChanged(true) }; rule.waitForIdle() }
+            waitText("Zembile ne koyalım?"); back(); waitText("Panoda: 127.0.0.1"); rule.onNodeWithText("Toplu link").performClick(); rule.waitForIdle()
+            rule.onAllNodesWithText("127.0.0.1:1/once").assertCountEquals(0)
+            copy("https://127.0.0.1:1/sonra"); back(); waitText("127.0.0.1:1/sonra")
+            rule.onAllNodesWithText("127.0.0.1:1/once").assertCountEquals(0)
+        }
+    }
+
     @Test fun `tarayicidan analiz edince tarayici kapanir`() {
         val server = MockWebServer().apply { repeat(8) { enqueue(MockResponse().setResponseCode(404)) }; start() }
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->

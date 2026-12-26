@@ -36,7 +36,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import com.nova.downloader.analyzer.AnalysisSession
 import com.nova.downloader.analyzer.AnalysisState
-import com.nova.downloader.analyzer.ImageBasket
 import com.nova.downloader.analyzer.ImageProbe
 import com.nova.downloader.core.*
 import com.nova.downloader.engine.DownloadManager
@@ -57,7 +56,7 @@ import javax.inject.Inject
 data class Gallery(val media: MediaAnalysis, val probed: Set<Int> = emptySet(), val duplicates: Set<Int> = emptySet())
 
 @HiltViewModel
-class ImageViewModel @Inject constructor(private val session: AnalysisSession, private val probe: ImageProbe, private val manager: DownloadManager, private val settings: SettingsRepository, private val basket: ImageBasket) : ViewModel() {
+class ImageViewModel @Inject constructor(private val session: AnalysisSession, private val probe: ImageProbe, private val manager: DownloadManager, private val settings: SettingsRepository) : ViewModel() {
     val state = session.state(Section.IMAGE)
     val platforms = session.platforms.filter { it.section == Section.IMAGE }
     private val _gallery = MutableStateFlow<Gallery?>(null)
@@ -68,7 +67,7 @@ class ImageViewModel @Inject constructor(private val session: AnalysisSession, p
             state.collectLatest { s ->
                 val media = (s as? AnalysisState.Ready)?.media
                 _gallery.value = media?.let { Gallery(it) }
-                if (media != null && !media.collected) coroutineScope {
+                if (media != null) coroutineScope {
                     val gate = Semaphore(4)
                     media.images.forEachIndexed { i, item -> launch { gate.withPermit { val p = probe.probe(item); _gallery.update { g -> g?.with(i, p) } } } }
                 }
@@ -82,7 +81,6 @@ class ImageViewModel @Inject constructor(private val session: AnalysisSession, p
     fun download(m: MediaAnalysis, picked: List<Int>, zip: Boolean, done: () -> Unit) = viewModelScope.launch {
         val s = settings.settings.first()
         manager.enqueue(if (zip) listOf(Requests.zip(m, picked, s)) else Requests.images(m, picked, s))
-        if (m.collected) basket.remove(picked.map { m.images[it].url }.toSet())
         // Karışık gönderide videolar da istenebilir; sonuç o yüzden açık kalır.
         if (m.videos.isEmpty()) clear(); done()
     }

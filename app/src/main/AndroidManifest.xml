@@ -18,6 +18,13 @@
                 <data android:mimeType="text/plain" />
             </intent-filter>
         </activity>
+        <activity android:name=".AddToBulkActivity" android:exported="true" android:taskAffinity="" android:excludeFromRecents="true" android:theme="@style/Theme.Zembil.Saydam">
+            <intent-filter android:label="Toplu listeye ekle">
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+        </activity>
         <provider android:name="androidx.core.content.FileProvider" android:authorities="${applicationId}.dosya" android:exported="false" android:grantUriPermissions="true">
             <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/dosya_yollari" />
         </provider>

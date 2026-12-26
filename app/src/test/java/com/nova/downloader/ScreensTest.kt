@@ -152,30 +152,31 @@ class ScreensTest {
         for (u in listOf(tree, "$tree/document/primary%3AIDM%2Fa.mp4")) assertEquals(want, chosenFolder(u).toString())
         for (u in listOf(null, "", "content://media/external/downloads/5")) assertNull(chosenFolder(u))
     }
-    @Test @Config(qualifiers = "w400dp-h1300dp-xhdpi") fun `fotograf toplama paneli`() {
-        val items = List(12) { ImageItem("https://i/$it.jpg", pageUrl = "https://site.com/x") }
-        var s by androidx.compose.runtime.mutableStateOf(com.nova.downloader.analyzer.BasketState(on = true, items = items, last = com.nova.downloader.analyzer.Collected("https://site.com/x", 5)))
-        var picked = 0; var cleared = 0; val turned = mutableListOf<Boolean>()
-        show("ana-topla") { HomeScreen(AnalysisState.Idle, emptyList(), emptyMap(), emptyList(), storage, null, {}, {}, {}, {}, {}, {}, { com.nova.downloader.browser.BasketPanel(s, { picked++ }, {}, { cleared++ }, { turned += it }) }) }
-        rule.onNodeWithText("İzin ver").performClick(); assertEquals(listOf(true), turned)
-        rule.onNodeWithText("12 fotoğraftan seç").performClick(); assertEquals(1, picked)
-        rule.onNodeWithText("Listeyi boşalt").performClick(); assertEquals(0, cleared); rule.mainClock.advanceTimeBy(300)
-        save("ana-topla-alt")
-        rule.onNodeWithText("Emin misin? Boşalt").performClick(); assertEquals(1, cleared)
-        rule.runOnUiThread { s = s.copy(bubble = true); androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications() }; rule.mainClock.advanceTimeBy(600); rule.onNodeWithText("İzin ver").assertDoesNotExist()
+    private val bulk = listOf(
+        BulkItem("https://instagram.com/p/1", gallery.copy(title = "Tatil karışık", platform = "Instagram", videos = List(2) { VideoSource("v$it", "https://v/$it", "Video", Transport.HTTP, listOf(Quality(720))) })),
+        BulkItem("https://youtu.be/2", video), BulkItem("https://www.instagram.com/p/gizli", error = ErrorKind.BLOCKED.message), BulkItem("https://www.tiktok.com/@a/video/123456", reading = true), BulkItem("https://vimeo.com/9", video.copy(title = "Beşinci bağlantı"))
+    )
+    private fun bulkScreen(name: String, items: List<BulkItem>, theme: ThemeMode = ThemeMode.DARK, onAdd: (List<String>) -> Unit = {}, onRemove: (String) -> Unit = {}, onRetry: (String) -> Unit = {}, onDownload: (BulkQuality) -> Unit = {}) {
+        var open by androidx.compose.runtime.mutableStateOf(false)
+        show("$name-kapali", theme) { HomeScreen(AnalysisState.Idle, emptyList(), emptyMap(), done, storage, "https://vimeo.com/1", {}, {}, {}, {}, {}, {}, open, items.size, { open = !open }, { BulkPanel(items, { onAdd(it); it.size }, onRemove, onRetry, {}, onDownload = onDownload) }) }
+        rule.onNodeWithText("Toplu link").assertIsDisplayed().performClick(); rule.mainClock.advanceTimeBy(900); save(name)
+        assertTrue(open); rule.onNodeWithText("Zembile ne koyalım?").assertDoesNotExist()
     }
-    @Test fun `toplama penceresi dokunmayi alir`() {
-        val s = com.nova.downloader.analyzer.BasketState(on = true, last = com.nova.downloader.analyzer.Collected("https://site.com/x", 0, "Bu sayfada giriş gerekiyor."))
-        val turned = mutableListOf<Boolean>(); var closed = 0
-        show("topla-pencere") { com.nova.downloader.browser.CollectWindow({ closed++ }) { com.nova.downloader.browser.BasketPanel(s, {}, {}, {}, { turned += it }) } }
-        rule.onNodeWithText("İzin ver").performClick(); assertEquals(listOf(true), turned)
-        rule.onNodeWithText("Fotoğraf toplama baloncuğu").performClick(); assertEquals(listOf(true, false), turned); assertEquals(0, closed)
-        rule.onRoot().performTouchInput { click(androidx.compose.ui.geometry.Offset(200f, 100f)) }; assertEquals(1, closed)
+    @Test @Config(qualifiers = "w360dp-h640dp-xhdpi") fun `toplu link kucuk ekranda kaydirmadan acilir`() {
+        val removed = mutableListOf<String>(); val retried = mutableListOf<String>(); val asked = mutableListOf<BulkQuality>()
+        bulkScreen("toplu-kucuk", bulk, onRemove = { removed += it }, onRetry = { retried += it }, onDownload = { asked += it })
+        rule.onNodeWithText("720p").assertIsDisplayed().performClick(); rule.mainClock.advanceTimeBy(300)
+        rule.onNodeWithText("İndir: 7 fotoğraf, 4 video").assertIsDisplayed().performClick(); assertEquals(listOf(BulkQuality.P720), asked)
+        rule.onAllNodesWithContentDescription("Listeden çıkar")[0].assertIsDisplayed().performClick(); assertEquals(listOf("https://vimeo.com/9"), removed)
+        rule.onNodeWithContentDescription("Yeniden dene").performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick); assertEquals(listOf("https://www.instagram.com/p/gizli"), retried)
     }
-    @Test fun `toplanan gorselin adi kendi sayfasindan gelir`() {
-        val m = MediaAnalysis("https://a", MediaKind.GALLERY, "Toplanan fotoğraflar", "2 sayfa", images = listOf(ImageItem("https://i/1.jpg", pageUrl = "https://kus.com/1", title = "Kuşlar"), ImageItem("https://i/2.jpg", pageUrl = "https://dag.com/2", title = "Dağlar")), collected = true)
-        val r = com.nova.downloader.engine.Requests.images(m, listOf(1), NovaSettings()).single()
-        assertTrue(r.fileName, r.fileName.startsWith("Dağlar")); assertEquals("dag.com", r.platform); assertEquals("https://dag.com/2", r.pageUrl); assertEquals("", r.folder)
+    @Test fun `toplu link acik tema`() = bulkScreen("toplu-acik", bulk, ThemeMode.LIGHT)
+    @Test fun `toplu linke yapistirilan baglantilar eklenir`() {
+        val added = mutableListOf<List<String>>()
+        bulkScreen("toplu-bos", emptyList(), onAdd = { added += it })
+        rule.onNodeWithContentDescription("Bağlantı").performTextInput("bak https://www.instagram.com/p/a/ ve\nhttps://youtu.be/b"); rule.mainClock.advanceTimeBy(300)
+        assertEquals(listOf(listOf("https://www.instagram.com/p/a/", "https://youtu.be/b")), added)
+        rule.onNodeWithContentDescription("Panodan yapıştır").performClick(); rule.mainClock.advanceTimeBy(300); rule.onNodeWithText("Panoda bağlantı yok.").assertIsDisplayed()
     }
     @Test @Config(qualifiers = "w400dp-h2300dp-xhdpi") fun `arama motoru secilir`() {
         var s = NovaSettings()

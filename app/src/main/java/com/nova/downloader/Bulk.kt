@@ -1,0 +1,160 @@
+package com.nova.downloader
+
+import android.content.Context
+import com.nova.downloader.analyzer.AnalysisSession
+import com.nova.downloader.analyzer.ImageProbe
+import com.nova.downloader.core.AudioFormat
+import com.nova.downloader.core.Errors
+import com.nova.downloader.core.MediaAnalysis
+import com.nova.downloader.core.MediaKind
+import com.nova.downloader.core.NovaSettings
+import com.nova.downloader.core.Quality
+import com.nova.downloader.core.SettingsRepository
+import com.nova.downloader.database.DownloadEntity
+import com.nova.downloader.engine.DownloadManager
+import com.nova.downloader.engine.Requests
+import com.nova.downloader.engine.VideoChoice
+import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import java.io.File
+import java.util.concurrent.ConcurrentHashMap
+import javax.inject.Inject
+import javax.inject.Singleton
+
+enum class BulkQuality(val label: String, val height: Int) { BEST("En iyi", Int.MAX_VALUE), P1080("1080p", 1080), P720("720p", 720), P480("480p", 480) }
+
+/** [media] ve [error] boşsa bağlantı henüz okunmadı. [send] doluysa indirilmesi istendi; okununca kendiliğinden kuyruğa girer. */
+data class BulkItem(val url: String, val media: MediaAnalysis? = null, val error: String? = null, val reading: Boolean = false, val send: BulkQuality? = null)
+
+/** Birden çok bağlantıyı birlikte okur ve hepsini tek seferde indirtir. İndirilmemiş bağlantılar uygulama kapansa da durur. */
+@Singleton
+class BulkList @Inject constructor(private val session: AnalysisSession, private val probe: ImageProbe, private val manager: DownloadManager, private val settings: SettingsRepository, @ApplicationContext context: Context) {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val file = File(context.filesDir, "toplu.json")
+    private val disk = Mutex()
+    private val sending = Mutex()
+    /** Siteler art arda gelen isteği kısıtladığı için aynı anda en çok iki bağlantı okunur. */
+    private val gate = Semaphore(2)
+    private val jobs = ConcurrentHashMap<String, Job>()
+    private val _items = MutableStateFlow<List<BulkItem>>(emptyList())
+    val items: StateFlow<List<BulkItem>> = _items
+    private val loaded = scope.launch(Dispatchers.IO) {
+        val old = runCatching { JSONArray(file.readText()).let { a -> List(a.length()) { BulkItem(a.getString(it)) } } }.getOrDefault(emptyList())
+        _items.update { now -> (old + now).distinctBy { it.url }.take(LIMIT) }
+    }
+
+    /** Yeni eklenen bağlantı sayısı. Okuma [wake] ile, uygulama ekrandayken başlar. */
+    suspend fun add(urls: List<String>): Int {
+        loaded.join()
+        var added = 0
+        _items.update { now -> (now + urls.map { BulkItem(it) }).distinctBy { it.url }.take(LIMIT).also { added = it.size - now.size } }
+        if (added > 0) save()
+        return added
+    }
+
+    /** Bekleyen bağlantıları okumaya başlar. */
+    fun wake() = _items.value.filter { it.media == null && it.error == null && !it.reading }.forEach { read(it.url) }
+
+    fun retry(url: String) { change(url) { it.copy(error = null) }; wake() }
+
+    fun remove(url: String) {
+        _items.update { l -> l.filter { it.url != url } }
+        jobs.remove(url)?.cancel()
+        scope.launch { save() }
+    }
+
+    fun clear() = _items.value.forEach { remove(it.url) }
+
+    /** Hazır olanları hemen, okunmakta olanları okundukça kuyruğa koyar. */
+    fun download(quality: BulkQuality): Job {
+        _items.update { l -> l.map { if (it.error == null) it.copy(send = quality) else it } }
+        wake()
+        return scope.launch { flush() }
+    }
+
+    private fun change(url: String, f: (BulkItem) -> BulkItem) = _items.update { l -> l.map { if (it.url == url) f(it) else it } }
+
+    private fun read(url: String) {
+        change(url) { it.copy(reading = true) }
+        val job = scope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
+            try {
+                val media = gate.withPermit { session.find(url).let { m -> pick(m, session.platforms.any { it.matches(url) && it.displayName == m.platform }) } }
+                val empty = if (count(media) == 0) "Burada indirilebilecek bir şey bulunamadı." else null
+                change(url) { it.copy(media = media.takeIf { empty == null }, error = empty, reading = false) }
+                flush()
+            } catch (e: CancellationException) { throw e } catch (e: Exception) {
+                change(url) { it.copy(error = Errors.userMessage(Errors.from(e)), reading = false) }
+            } finally { jobs.remove(url, coroutineContext[Job]!!) }
+        }
+        jobs.put(url, job)?.cancel()
+        job.start()
+    }
+
+    /**
+     * Tanınan sitede gönderinin tamamı alınır. Diğer sayfalarda videonun yanındaki resimler sayfa süsü,
+     * sonraki videolar çoğunlukla reklam ya da aynı videonun yedeğidir.
+     */
+    private suspend fun pick(m: MediaAnalysis, known: Boolean): MediaAnalysis {
+        val videos = m.videos.filter { !it.live }
+        return when {
+            known -> m.copy(videos = videos)
+            videos.isNotEmpty() -> m.copy(videos = videos.take(1), images = emptyList())
+            m.file != null -> m
+            else -> m.copy(videos = emptyList(), images = large(m))
+        }
+    }
+
+    /** Simge ve düğme gibi küçük resimler inmesin diye boyutlara bakılır. */
+    private suspend fun large(m: MediaAnalysis) = coroutineScope {
+        val four = Semaphore(4)
+        m.images.take(PER_PAGE).map { async { four.withPermit { probe.probe(it) } } }.awaitAll().filter { (it.width ?: 999) >= SMALL && (it.height ?: 999) >= SMALL }
+    }
+
+    private suspend fun flush() = sending.withLock {
+        val ready = _items.value.filter { it.media != null && it.send != null }
+        if (ready.isEmpty()) return@withLock
+        val s = settings.settings.first()
+        manager.enqueue(ready.flatMap { entities(it.media!!, it.send!!, s) })
+        val gone = ready.map { it.url }.toSet()
+        _items.update { l -> l.filter { it.url !in gone } }
+        save()
+    }
+
+    private suspend fun save() = disk.withLock {
+        withContext(Dispatchers.IO) { runCatching { val t = File(file.path + ".yeni"); t.writeText(JSONArray(_items.value.map { it.url }).toString()); if (!t.renameTo(file)) { file.delete(); t.renameTo(file) } } }
+    }
+
+    companion object {
+        const val LIMIT = 100
+        private const val SMALL = 200
+        private const val PER_PAGE = 200
+
+        fun count(m: MediaAnalysis) = m.images.size + m.videos.size + if (m.file != null) 1 else 0
+
+        fun entities(m: MediaAnalysis, q: BulkQuality, s: NovaSettings): List<DownloadEntity> =
+            Requests.images(m, m.images.indices.toList(), s) + m.videos.map { v ->
+                Requests.video(m, VideoChoice(v, quality(v.qualities, q), audio = AudioFormat.MP3.takeIf { v.qualities.isEmpty() }, asMovie = m.kind == MediaKind.MOVIE), s)
+            } + listOfNotNull(m.file?.let { Requests.file(m, it) })
+
+        /** İstenen boyu aşmayan en iyi kalite; hepsi aşıyorsa en küçüğü. */
+        fun quality(all: List<Quality>, q: BulkQuality): Quality? = all.filter { it.height <= q.height }.maxByOrNull { it.height } ?: all.minByOrNull { it.height }
+    }
+}

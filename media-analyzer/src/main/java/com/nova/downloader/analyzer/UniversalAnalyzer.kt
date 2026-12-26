@@ -246,7 +246,7 @@ class AnalysisSession @Inject constructor(private val analyzer: UniversalAnalyze
     }
 
     /** Önce hızlı yöntemler; video çıkmazsa sayfa arkada açılıp oynatıcının yüklediği adres aranır. */
-    private suspend fun find(input: String, from: Section?, opening: () -> Unit): MediaAnalysis {
+    suspend fun find(input: String, from: Section? = null, opening: () -> Unit = {}): MediaAnalysis {
         var failure: NovaException? = null
         val quick = try { analyzer.analyze(input, from) } catch (e: NovaException) {
             if (from == Section.IMAGE || e.kind !in setOf(ErrorKind.UNSUPPORTED, ErrorKind.BLOCKED, ErrorKind.UNKNOWN)) throw e
@@ -272,15 +272,6 @@ class AnalysisSession @Inject constructor(private val analyzer: UniversalAnalyze
             try { show(analyzer.detected(pageUrl, title, videos, images), _home, null) }
             catch (e: CancellationException) { throw e } catch (e: Exception) { _home.value = AnalysisState.Failed(pageUrl, Errors.from(e), null) }
         }
-    }
-
-    /** Toplanan görselleri seçme ekranında açar. O anki liste gösterilir; sonradan eklenenler seçimi kaydırmaz. */
-    fun collected(items: List<ImageItem>) {
-        if (items.isEmpty()) return
-        val target = states.getValue(Section.IMAGE)
-        if (target.value is AnalysisState.Loading) stop()
-        target.value = AnalysisState.Ready(MediaAnalysis("${items.last().pageUrl ?: items.last().url}#toplanan-${System.nanoTime()}", MediaKind.GALLERY, "Toplanan fotoğraflar", "${items.mapNotNull { it.pageUrl }.distinct().size} sayfa", images = items, collected = true))
-        _route.value = Section.IMAGE
     }
 
     private suspend fun show(media: MediaAnalysis, origin: MutableStateFlow<AnalysisState>, from: Section?) {
