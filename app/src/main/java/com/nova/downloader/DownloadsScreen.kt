@@ -13,8 +13,9 @@ import android.widget.Toast
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.background
+import androidx.compose.foundation.lazy.grid.*
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -141,23 +142,23 @@ fun DownloadsScreen(
     var sheet by remember { mutableStateOf<DownloadEntity?>(null) }
     var deleting by remember { mutableStateOf<DownloadEntity?>(null) }
     val shown = remember(done, query, filter, sort) { library(done, query, filter, sort) }
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        item { ScreenHeader("İndirmeler") { IconBtn(NovaIcons.Folder, "İndirme klasörünü aç", { onFolder(null) }) } }
-        item { Segments(listOf(if (active.isEmpty()) "Yolda" else "Yolda (${active.size})", "Kitaplık"), tab, { tab = it }) }
+    LazyVerticalGrid(GridCells.Adaptive(150.dp), Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        full { ScreenHeader("İndirmeler", Modifier.padding(start = 6.dp)) { IconBtn(NovaIcons.Folder, "İndirme klasörünü aç", { onFolder(null) }) } }
+        full { Segments(listOf(if (active.isEmpty()) "Yolda" else "Yolda (${active.size})", "Kitaplık"), tab, { tab = it }) }
         if (tab == 0) {
-            if (active.isEmpty()) item { EmptyState(NovaIcons.Basket, "Zembil boş", "Ana sayfaya bir bağlantı yapıştır; indirdiklerin yoldayken burada görünür.") }
+            if (active.isEmpty()) full { EmptyState(NovaIcons.Basket, "Zembil boş", "Ana sayfaya bir bağlantı yapıştır; indirdiklerin yoldayken burada görünür.") }
             else {
-                item {
+                full {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(Format.speed(live.values.sumOf { it.speed }), Modifier.weight(1f), style = MaterialTheme.typography.headlineMedium, color = nova.text)
+                        Text(Format.speed(live.values.sumOf { it.speed }), Modifier.weight(1f).padding(start = 6.dp), style = MaterialTheme.typography.headlineMedium, color = nova.text)
                         if (active.any { it.status == DownloadStatus.PAUSED }) GhostButton("Sürdür", onResumeAll, icon = NovaIcons.Play)
                         if (active.any { it.status in setOf(DownloadStatus.RUNNING, DownloadStatus.QUEUED) }) GhostButton("Duraklat", onPauseAll, icon = NovaIcons.Pause)
                     }
                 }
-                items(active, key = { it.id }) { ActiveCard(it, live[it.id], { a -> onAct(a, it) }, Modifier.animateItem()) }
+                items(active, key = { it.id }, span = { GridItemSpan(maxLineSpan) }) { ActiveCard(it, live[it.id], { a -> onAct(a, it) }, Modifier.animateItem()) }
             }
         } else {
-            item {
+            full {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.weight(1f)) { SearchField(query) { query = it } }
                     Box {
@@ -169,12 +170,12 @@ fun DownloadsScreen(
                     }
                 }
             }
-            item { Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) { LibraryFilter.entries.forEach { f -> Pill(f.label, f == filter, { filter = f }) } } }
-            if (shown.isEmpty()) item { EmptyState(NovaIcons.Folder, if (done.isEmpty()) "Kitaplık boş" else "Eşleşen dosya yok", if (done.isEmpty()) "Geçmiş açıkken biten indirmeler burada toplanır." else "Aramayı veya filtreyi değiştir.") }
+            full { Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) { LibraryFilter.entries.forEach { f -> Pill(f.label, f == filter, { filter = f }) } } }
+            if (shown.isEmpty()) full { EmptyState(NovaIcons.Folder, if (done.isEmpty()) "Kitaplık boş" else "Eşleşen dosya yok", if (done.isEmpty()) "Geçmiş açıkken biten indirmeler burada toplanır." else "Aramayı veya filtreyi değiştir.") }
             else if (folders) shown.groupBy { it.folder.ifEmpty { "Klasörsüz" } }.toSortedMap().forEach { (f, l) ->
-                item(key = "k$f") { SectionTitle(f) { Text("${l.size}", style = MaterialTheme.typography.bodyMedium, color = nova.muted) } }
-                items(l, key = { it.id }) { DoneRow(it, { onOpen(it) }, { sheet = it }, Modifier.animateItem()) }
-            } else items(shown, key = { it.id }) { DoneRow(it, { onOpen(it) }, { sheet = it }, Modifier.animateItem()) }
+                full("k$f") { SectionTitle(f) { Text("${l.size}", style = MaterialTheme.typography.bodyMedium, color = nova.muted) } }
+                items(l, key = { it.id }) { DoneCard(it, { onOpen(it) }, { sheet = it }, Modifier.animateItem()) }
+            } else items(shown, key = { it.id }) { DoneCard(it, { onOpen(it) }, { sheet = it }, Modifier.animateItem()) }
         }
     }
     sheet?.let { d ->
@@ -198,9 +199,11 @@ fun DownloadsScreen(
     deleting?.let { d -> Confirm("Dosya silinsin mi?", "\"${d.fileName}\" telefondan kalıcı olarak silinir.", "Dosyayı sil", { deleting = null }) { deleting = null; onAct(Action.DELETE, d) } }
 }
 
+private fun LazyGridScope.full(key: Any? = null, content: @Composable LazyGridItemScope.() -> Unit) = item(key, { GridItemSpan(maxLineSpan) }, content = content)
+
 @Composable
 private fun SearchField(value: String, onChange: (String) -> Unit) = androidx.compose.material3.OutlinedTextField(
-    value, onChange, Modifier.fillMaxWidth(), singleLine = true, shape = ControlShape, colors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(unfocusedContainerColor = nova.surface, focusedContainerColor = nova.surface, unfocusedBorderColor = nova.surface), placeholder = { Text("Kitaplıkta ara", color = nova.muted) },
+    value, onChange, Modifier.fillMaxWidth(), singleLine = true, shape = CircleShape, colors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(unfocusedContainerColor = nova.surface, focusedContainerColor = nova.surface, unfocusedBorderColor = nova.surface), placeholder = { Text("Kitaplıkta ara", color = nova.muted) },
     leadingIcon = { androidx.compose.material3.Icon(NovaIcons.Search, null, Modifier.size(20.dp), nova.muted) }, trailingIcon = if (value.isEmpty()) null else ({ IconBtn(NovaIcons.Close, "Aramayı temizle", { onChange("") }, tint = nova.muted) })
 )
 
@@ -238,15 +241,19 @@ private fun ActiveCard(d: DownloadEntity, live: LiveProgress?, onAct: (Action) -
     }
 }
 
+/** Kapağı büyük gösteren kitaplık kartı. */
 @Composable
-private fun DoneRow(d: DownloadEntity, onOpen: () -> Unit, onMore: () -> Unit, modifier: Modifier) = Box(modifier.fillMaxWidth().clip(ControlShape).clickable(role = Role.Button, onClick = onOpen)) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Thumb(d.thumbModel(), d.kind, Modifier.size(60.dp), d.imageHeaders())
+private fun DoneCard(d: DownloadEntity, onOpen: () -> Unit, onMore: () -> Unit, modifier: Modifier) = Column(modifier.fillMaxWidth().clip(CardShape).background(nova.surface).clickable(role = Role.Button, onClick = onOpen)) {
+    Box {
+        Thumb(d.thumbModel(), d.kind, Modifier.fillMaxWidth().aspectRatio(1.3f), d.imageHeaders())
+        Text(d.kind.label(), Modifier.align(Alignment.BottomStart).padding(9.dp).clip(CircleShape).background(Ink.copy(alpha = .78f)).padding(horizontal = 10.dp, vertical = 4.dp), style = MaterialTheme.typography.labelSmall, color = Cream)
+        if (d.favorite) Box(Modifier.align(Alignment.TopEnd).padding(9.dp).size(30.dp).clip(CircleShape).background(Ink.copy(alpha = .78f)), Alignment.Center) { androidx.compose.material3.Icon(NovaIcons.StarFill, "Favori", Modifier.size(16.dp), nova.image) }
+    }
+    Row(Modifier.padding(start = 14.dp, top = 6.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
-            Text(d.fileName, style = MaterialTheme.typography.titleSmall, color = nova.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Text(listOfNotNull(Format.bytes(d.totalBytes), d.quality, d.platform.ifEmpty { null }).joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = nova.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(d.fileName, style = MaterialTheme.typography.titleSmall, color = nova.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(listOfNotNull(Format.bytes(d.totalBytes), d.quality).joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = nova.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        if (d.favorite) androidx.compose.material3.Icon(NovaIcons.StarFill, "Favori", Modifier.size(17.dp), nova.warn)
         IconBtn(NovaIcons.More, "Seçenekler", onMore, tint = nova.muted)
     }
 }

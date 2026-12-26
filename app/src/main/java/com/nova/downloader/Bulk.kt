@@ -34,6 +34,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
+import org.json.JSONObject
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
@@ -57,7 +58,7 @@ class BulkList @Inject constructor(private val session: AnalysisSession, private
     private val _items = MutableStateFlow<List<BulkItem>>(emptyList())
     val items: StateFlow<List<BulkItem>> = _items
     private val loaded = scope.launch(Dispatchers.IO) {
-        val old = runCatching { JSONArray(file.readText()).let { a -> List(a.length()) { BulkItem(a.getString(it)) } } }.getOrDefault(emptyList())
+        val old = runCatching { JSONArray(file.readText()).let { a -> List(a.length()) { a.getJSONObject(it).let { o -> BulkItem(o.getString("u"), send = BulkQuality.entries.firstOrNull { q -> q.name == o.optString("q") }) } } } }.getOrDefault(emptyList())
         _items.update { now -> (old + now).distinctBy { it.url }.take(LIMIT) }
     }
 
@@ -87,7 +88,7 @@ class BulkList @Inject constructor(private val session: AnalysisSession, private
     fun download(quality: BulkQuality): Job {
         _items.update { l -> l.map { if (it.error == null) it.copy(send = quality) else it } }
         wake()
-        return scope.launch { flush() }
+        return scope.launch { save(); flush() }
     }
 
     private fun change(url: String, f: (BulkItem) -> BulkItem) = _items.update { l -> l.map { if (it.url == url) f(it) else it } }
@@ -139,7 +140,7 @@ class BulkList @Inject constructor(private val session: AnalysisSession, private
     }
 
     private suspend fun save() = disk.withLock {
-        withContext(Dispatchers.IO) { runCatching { val t = File(file.path + ".yeni"); t.writeText(JSONArray(_items.value.map { it.url }).toString()); if (!t.renameTo(file)) { file.delete(); t.renameTo(file) } } }
+        withContext(Dispatchers.IO) { runCatching { val t = File(file.path + ".yeni"); t.writeText(JSONArray(_items.value.map { JSONObject().put("u", it.url).put("q", it.send?.name) }).toString()); if (!t.renameTo(file)) { file.delete(); t.renameTo(file) } } }
     }
 
     companion object {

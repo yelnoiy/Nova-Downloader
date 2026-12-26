@@ -214,6 +214,13 @@ class AdaptersTest {
         assertEquals("https://c/b.jpg", insta(Section.VIDEO, null).analyze("https://www.instagram.com/p/F/")!!.images.single().url)
     }
 
+    @Test fun `karisik gonderide video adresi eksikse fotograflar kaybolmaz`() = runBlocking {
+        pages["/p/X/embed/captioned/"] = embed("""{"edge_sidecar_to_children":{"edges":[{"node":{"is_video":false,"display_url":"https://c/1.jpg"}},{"node":{"is_video":true,"display_url":"https://c/kapak.jpg"}}]}}""")
+        val clip = MediaAnalysis("https://www.instagram.com/p/X/", MediaKind.VIDEO, "t", "Instagram", videos = listOf(VideoSource("a", "https://c/2.mp4", "a", Transport.HTTP, emptyList())))
+        val m = insta(Section.VIDEO, fallback { clip }).analyze("https://www.instagram.com/p/X/")!!
+        assertEquals(listOf("https://c/1.jpg"), m.images.map { it.url }); assertEquals(clip.videos, m.videos)
+    }
+
     @Test fun `instagram vermezse kapak gorseli video sayilmaz`() = runBlocking {
         pages["/p/K/embed/captioned/"] = """<div data-media-type="GraphVideo"><img class="EmbeddedMediaImage" src="https://c/kapak.jpg"></div>"""
         val a = insta(Section.VIDEO, fallback { throw NovaException(ErrorKind.LOGIN_REQUIRED) })

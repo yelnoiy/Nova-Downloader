@@ -9,6 +9,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.staggeredgrid.LazyVerticalStaggeredGrid
 import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
@@ -183,10 +184,10 @@ private fun GalleryView(g: Gallery, onClear: () -> Unit, onDownload: (MediaAnaly
                     NetImage(item.thumbUrl, null, Modifier.matchParentSize(), item.headers)
                     Row(Modifier.align(Alignment.BottomStart).padding(6.dp), Arrangement.spacedBy(4.dp)) {
                         val info = listOfNotNull(item.width?.let { w -> item.height?.let { "$w×$it" } }, item.sizeBytes?.let(Format::bytes))
-                        if (info.isNotEmpty()) Text(info.joinToString(" · "), Modifier.clip(ControlShape).background(Color.Black.copy(alpha = .68f)).padding(horizontal = 7.dp, vertical = 3.dp), style = MaterialTheme.typography.labelSmall, color = Color.White)
+                        if (info.isNotEmpty()) Text(info.joinToString(" · "), Modifier.clip(CircleShape).background(Color.Black.copy(alpha = .68f)).padding(horizontal = 9.dp, vertical = 3.dp), style = MaterialTheme.typography.labelSmall, color = Color.White)
                     }
                     androidx.compose.animation.AnimatedVisibility(on, Modifier.align(Alignment.TopEnd).padding(7.dp), enter = fadeIn(), exit = fadeOut()) {
-                        Box(Modifier.size(30.dp).clip(ControlShape).background(nova.accent), Alignment.Center) { Icon(NovaIcons.Check, null, Modifier.size(18.dp), nova.onAccent) }
+                        Box(Modifier.size(30.dp).clip(CircleShape).background(nova.accent), Alignment.Center) { Icon(NovaIcons.Check, null, Modifier.size(18.dp), nova.onAccent) }
                     }
                 }
             }

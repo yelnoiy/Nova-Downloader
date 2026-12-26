@@ -71,6 +71,7 @@ class BulkTest {
     @Test fun `okunurken istenen kendiliginden kuyruga girer cikarilan girmez`() = runBlocking {
         val b = list(); b.add(listOf(url("/p/bekle1"), url("/p/bekle2"))); b.wake(); b.download(BulkQuality.BEST).join()
         assertNull(app.manager.tray.value); assertTrue(b.items.value.all { it.send != null })
+        list().let { again -> again.until { it.isNotEmpty() }; assertEquals(List(2) { BulkQuality.BEST }, again.items.value.map { it.send }) }
         b.remove(url("/p/bekle2")); gate.complete(Unit); b.until { it.isEmpty() }; b.download(BulkQuality.BEST).join()
         assertEquals(5, app.manager.tray.value!!.total)
     }

@@ -1,5 +1,8 @@
 package com.nova.downloader.settings
 
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.shape.CircleShape
 import com.nova.downloader.core.Brand
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.text.style.TextAlign
@@ -116,12 +119,12 @@ fun SettingsScreen(
     engine: String, engineBusy: Boolean, onEngine: () -> Unit, message: String?, onMessageSeen: () -> Unit, onImageFolder: () -> Unit = {}
 ) {
     var ask by rememberSaveable { mutableStateOf<String?>(null) }
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
-        item { ScreenHeader("Ayarlar") }
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        item { ScreenHeader("Ayarlar", Modifier.padding(start = 6.dp)) }
         if (message != null) item { Notice(message, color = nova.accentText, icon = NovaIcons.Info) { GhostButton("Tamam", onMessageSeen) } }
         item { UpdatePanel(version, updatesEnabled, update, onCheck, onDownload, onInstall, s.autoUpdate) { v -> set { it.copy(autoUpdate = v) } } }
         item {
-            Group("İndirme") {
+            Group("İndirme", NovaIcons.Download, nova.file) {
                 Stepper("Aynı anda indirme", s.maxConcurrent, 1..10) { v -> set { it.copy(maxConcurrent = v) } }
                 Stepper("Dosya başına bağlantı", s.connections, 1..16) { v -> set { it.copy(connections = v) } }
                 Stepper("Hatada yeniden deneme", s.maxRetries, 0..20) { v -> set { it.copy(maxRetries = v) } }
@@ -133,7 +136,7 @@ fun SettingsScreen(
             }
         }
         item {
-            Group("Klasör ve dosya adı") {
+            Group("Klasör ve dosya adı", NovaIcons.Folder, nova.image) {
                 Label("İndirme klasörü", if (s.folderUri.isEmpty()) "İndirilenler/${Brand.FOLDER}" else s.folderLabel)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     GhostButton("Klasör seç", onFolder, icon = NovaIcons.Folder)
@@ -151,7 +154,7 @@ fun SettingsScreen(
             }
         }
         item {
-            Group("Görünüm ve gizlilik") {
+            Group("Görünüm ve gizlilik", NovaIcons.Star, nova.audio) {
                 Label("Tema", null)
                 Choices(listOf(ThemeMode.DARK to "Koyu", ThemeMode.LIGHT to "Açık", ThemeMode.SYSTEM to "Sistem"), s.theme) { v -> set { it.copy(theme = v) } }
                 SwitchRow("İndirme geçmişini tut", "Kapatırsan yeni inenler Kitaplığa ve ana sayfaya eklenmez. Dosyalar telefonda kalır.", s.keepHistory) { v -> set { it.copy(keepHistory = v) } }
@@ -163,14 +166,14 @@ fun SettingsScreen(
             }
         }
         item {
-            Group("Depolama") {
+            Group("Depolama", NovaIcons.File, nova.video) {
                 if (storage.total > 0) { NovaProgress((storage.total - storage.free).toFloat() / storage.total); Text("${Format.bytes(storage.free)} boş, toplam ${Format.bytes(storage.total)}", style = MaterialTheme.typography.bodySmall, color = nova.muted) }
                 GhostButton("Yarım kalan dosyaları temizle", onClean, icon = NovaIcons.Refresh)
                 GhostButton("İndirme geçmişini temizle", { ask = "gecmis" }, icon = NovaIcons.Trash, danger = true)
             }
         }
         item {
-            Group("Medya altyapısı") {
+            Group("Medya altyapısı", NovaIcons.Settings, nova.image) {
                 Label("yt-dlp", engine.ifEmpty { "Okunuyor" })
                 Text("Siteler değiştikçe video indirme bozulabilir. Önce bunu güncellemeyi dene.", style = MaterialTheme.typography.bodySmall, color = nova.muted)
                 GhostButton(if (engineBusy) "Güncelleniyor" else "Altyapıyı güncelle", onEngine, icon = NovaIcons.Refresh, enabled = !engineBusy)
@@ -196,7 +199,7 @@ fun Confirm(title: String, text: String, action: String, onDismiss: () -> Unit, 
 
 @Composable
 fun UpdatePanel(version: String, enabled: Boolean, state: UpdateState, onCheck: () -> Unit, onDownload: () -> Unit, onInstall: (java.io.File) -> Unit, auto: Boolean?, onAuto: (Boolean) -> Unit) {
-    Panel {
+    Panel(Modifier.fillMaxWidth(), padding = 18.dp) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             val (title, text) = when (state) {
                 is UpdateState.Available -> "${Brand.NAME} ${state.info.versionName} hazır" to (state.note ?: state.info.notes.ifBlank { "Yeni sürümü indirip kurabilirsin." })
@@ -222,8 +225,9 @@ fun UpdatePanel(version: String, enabled: Boolean, state: UpdateState, onCheck: 
 }
 
 @Composable
-private fun Group(title: String, content: @Composable ColumnScope.() -> Unit) = Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-    SectionTitle(title); Panel(Modifier.fillMaxWidth()) { Column(verticalArrangement = Arrangement.spacedBy(10.dp), content = content) }
+private fun Group(title: String, icon: ImageVector, color: Color, content: @Composable ColumnScope.() -> Unit) = Panel(Modifier.fillMaxWidth(), padding = 18.dp) {
+    Row(Modifier.padding(bottom = 14.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) { Badge(icon, color); SectionTitle(title) }
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp), content = content)
 }
 
 @Composable
@@ -239,7 +243,7 @@ private fun Stepper(title: String, value: Int, range: IntRange, onChange: (Int) 
     fun step(by: Int) { v = (v + by).coerceIn(range); onChange(v) }
     Row(Modifier.fillMaxWidth().heightIn(min = 52.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall, color = nova.text)
-        Row(Modifier.clip(ControlShape).background(nova.raised), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.clip(CircleShape).background(nova.raised), verticalAlignment = Alignment.CenterVertically) {
             IconBtn(NovaIcons.Minus, "$title: azalt", { step(-1) }, enabled = v > range.first)
             Text("$v", Modifier.widthIn(min = 28.dp), style = MaterialTheme.typography.titleMedium, color = nova.text, textAlign = TextAlign.Center)
             IconBtn(NovaIcons.Plus, "$title: artır", { step(1) }, enabled = v < range.last)

@@ -3,6 +3,7 @@ package com.nova.downloader.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
@@ -36,9 +37,9 @@ fun FailurePanel(error: NovaException, loginUrl: String?, onOpen: (String) -> Un
 fun PlatformList(title: String, platforms: List<PlatformAdapter>) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         SectionTitle(title)
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             platforms.distinctBy { it.displayName }.forEach { p ->
-                Row(Modifier.clip(ControlShape).background(nova.surface).padding(horizontal = 11.dp, vertical = 8.dp), Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
+                Row(Modifier.clip(CircleShape).background(nova.surface).padding(horizontal = 15.dp, vertical = 10.dp), Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
                     Text(p.displayName, style = MaterialTheme.typography.bodyMedium, color = nova.text)
                     if (!p.verified && platforms.any { it.verified }) Tag("deneysel", color = nova.warn)
                 }

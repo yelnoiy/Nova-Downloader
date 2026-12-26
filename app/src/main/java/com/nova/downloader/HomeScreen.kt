@@ -18,9 +18,6 @@ import com.nova.downloader.core.Brand
 import com.nova.downloader.core.MediaKind
 import com.nova.downloader.ui.CardShape
 import com.nova.downloader.ui.Ink
-import com.nova.downloader.ui.Straw
-import com.nova.downloader.ui.StrawShade
-import com.nova.downloader.ui.WeaveBand
 import com.nova.downloader.ui.color
 import com.nova.downloader.ui.icon
 import androidx.compose.animation.AnimatedVisibility
@@ -29,12 +26,21 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -42,7 +48,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.Role
@@ -128,29 +133,23 @@ fun HomeScreen(
     val context = LocalContext.current
     val loading = state is AnalysisState.Loading
     LaunchedEffect(state) { if (state is AnalysisState.Loading) url = state.url }
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         item {
-            val speed = live.values.sumOf { it.speed }
-            Column {
-                HangingBasket(loading, {
-                    Text(Brand.NAME, style = MaterialTheme.typography.headlineMedium, color = nova.text)
-                    Spacer(Modifier.weight(1f))
-                    if (speed > 0) Text(Format.speed(speed), style = MaterialTheme.typography.titleMedium, color = nova.accentText)
-                }) {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Hero(loading, live.values.sumOf { it.speed }, if (bulkOpen && !loading) "Hepsini birden koy" else "Zembile ne koyalım?", bulkCount) {
                     // Toplu bölüm açılınca tek bağlantı alanı yerini ona bırakır; böylece kaydırmadan ekrana sığar.
                     AnimatedVisibility(!bulkOpen || loading) {
-                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Text("Zembile ne koyalım?", style = MaterialTheme.typography.headlineMedium, color = Ink)
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             UrlField(url, { url = it; if (state !is AnalysisState.Loading && state !is AnalysisState.Idle) onClear() }, { Clipboard.link(context)?.let { url = it } }, { if (url.isNotBlank()) onAnalyze(url) })
                             AnimatedVisibility(clip != null && clip != ignored && clip != url && !loading) {
-                                Row(Modifier.fillMaxWidth().clip(ControlShape).background(Ink.copy(alpha = .12f)).padding(start = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    Text("Panoda: ${clip?.let(Urls::host)}", Modifier.weight(1f).clickable(role = Role.Button) { clip?.let { url = it; onAnalyze(it) } }.padding(vertical = 14.dp), style = MaterialTheme.typography.titleSmall, color = Ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    IconBtn(NovaIcons.Close, "Öneriyi kapat", { ignored = clip }, tint = Ink)
+                                Row(Modifier.fillMaxWidth().clip(ControlShape).background(Cream.copy(alpha = .12f)).padding(start = 18.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Text("Panoda: ${clip?.let(Urls::host)}", Modifier.weight(1f).clickable(role = Role.Button) { clip?.let { url = it; onAnalyze(it) } }.padding(vertical = 14.dp), style = MaterialTheme.typography.titleSmall, color = Cream, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    IconBtn(NovaIcons.Close, "Öneriyi kapat", { ignored = clip }, tint = Cream)
                                 }
                             }
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                PrimaryButton(if ((state as? AnalysisState.Loading)?.opening == true) "Sayfa açılıyor" else if (loading) "Aranıyor" else "Bul", { onAnalyze(url) }, Modifier.weight(1f), NovaIcons.Search, url.isNotBlank(), loading, ink = true)
-                                if (loading) Box(Modifier.heightIn(min = 54.dp).clip(ControlShape).clickable(role = Role.Button, onClick = onClear).padding(horizontal = 16.dp), Alignment.Center) { Text("Durdur", style = MaterialTheme.typography.labelLarge, color = Ink) }
+                                PrimaryButton(if ((state as? AnalysisState.Loading)?.opening == true) "Sayfa açılıyor" else if (loading) "Aranıyor" else "Bul", { onAnalyze(url) }, Modifier.weight(1f), NovaIcons.Search, url.isNotBlank(), loading, hero = true)
+                                if (loading) Box(Modifier.heightIn(min = 56.dp).clip(CircleShape).clickable(role = Role.Button, onClick = onClear).padding(horizontal = 18.dp), Alignment.Center) { Text("Durdur", style = MaterialTheme.typography.labelLarge, color = Cream) }
                             }
                         }
                     }
@@ -182,62 +181,101 @@ fun HomeScreen(
                 KindTile(MediaKind.IMAGE, "Görsel ara", "Siteler ve giriş", Modifier.weight(1f).fillMaxHeight()) { onTab("gorsel") }
             }
         }
-        if (active.isNotEmpty()) {
-            item { SectionTitle("Yolda olanlar") }
-            items(active.take(3), key = { "a${it.id}" }) { d -> MiniRow(d, live[d.id], { onTab("indirmeler") }, Modifier.animateItem()) }
+        if (active.isNotEmpty()) item {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                SectionTitle("Yolda olanlar", Modifier.padding(horizontal = 6.dp))
+                Panel(padding = 8.dp) { active.take(3).forEach { d -> key(d.id) { MiniRow(d, live[d.id]) { onTab("indirmeler") } } } }
+            }
         }
-        if (recent.isNotEmpty()) {
-            item { SectionTitle("Son inenler") }
-            items(recent, key = { "r${it.id}" }) { d -> MiniRow(d, null, { onOpen(d) }, Modifier.animateItem()) }
+        if (recent.isNotEmpty()) item {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                SectionTitle("Son inenler", Modifier.padding(horizontal = 6.dp))
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) { items(recent, key = { it.id }) { d -> RecentCard(d, { onOpen(d) }, Modifier.animateItem()) } }
+            }
         }
         if (storage.total > 0) item {
-            Column(Modifier.padding(top = 4.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.padding(horizontal = 6.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 val used = (storage.total - storage.free).toFloat() / storage.total
-                NovaProgress(used, color = if (used > .92f) nova.error else nova.muted)
                 Text("Telefonda ${Format.bytes(storage.free)} boş yer var", style = MaterialTheme.typography.bodyMedium, color = nova.muted)
+                NovaProgress(used, color = if (used > .92f) nova.error else nova.muted)
             }
         }
     }
 }
 
-/** Ekranın üstünden iple sarkan sepet. Bağlantı aranırken hafifçe sallanır. */
+/** Nar panosu: başlık, ipte sallanan zembil ve bağlantı alanı. */
 @Composable
-private fun HangingBasket(swinging: Boolean, header: @Composable RowScope.() -> Unit, content: @Composable ColumnScope.() -> Unit) {
-    val angle = if (!swinging) 0f else rememberInfiniteTransition(label = "salınım").animateFloat(-1f, 1f, infiniteRepeatable(tween(900, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "salınım").value
-    val rope = nova.accentText
-    Box {
-        Column(Modifier.graphicsLayer { rotationZ = angle; transformOrigin = TransformOrigin(.5f, 0f) }) {
-            Canvas(Modifier.fillMaxWidth().height(116.dp)) {
-                val w = 3.dp.toPx(); val top = Offset(size.width / 2, 66.dp.toPx())
-                drawLine(rope, Offset(size.width / 2, 0f), top, w)
-                drawLine(rope, top, Offset(18.dp.toPx(), size.height), w); drawLine(rope, top, Offset(size.width - 18.dp.toPx(), size.height), w)
+private fun Hero(busy: Boolean, speed: Long, title: String, fruits: Int, content: @Composable ColumnScope.() -> Unit) = Box(
+    Modifier.fillMaxWidth().clip(RoundedCornerShape(34.dp)).background(Brush.verticalGradient(listOf(NarLight, NarDeep)))
+) {
+    HeroBasket(busy, fruits, Modifier.align(Alignment.TopEnd).padding(end = 18.dp).size(112.dp, 142.dp))
+    Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(Modifier.fillMaxWidth().heightIn(min = 112.dp).padding(start = 6.dp, end = 122.dp), Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(Brand.NAME, style = MaterialTheme.typography.titleMedium, color = Pistachio)
+                if (speed > 0) Text(Format.speed(speed), Modifier.clip(CircleShape).background(Cream.copy(alpha = .16f)).padding(horizontal = 10.dp, vertical = 3.dp), style = MaterialTheme.typography.labelMedium, color = Cream, maxLines = 1)
             }
-            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(5.dp, 5.dp, 36.dp, 36.dp)).background(Straw)) {
-                WeaveBand(Modifier.height(14.dp), StrawShade)
-                Column(Modifier.padding(start = 18.dp, end = 18.dp, top = 14.dp, bottom = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp), content = content)
-            }
+            Text(title, style = MaterialTheme.typography.headlineMedium, color = Cream)
         }
-        Row(Modifier.fillMaxWidth().height(60.dp), verticalAlignment = Alignment.CenterVertically, content = header)
+        content()
     }
 }
 
-/** Türün renginde kısayol: yalnızca o türü arar, desteklenen siteleri gösterir. */
+/** Pencereden sarkıtılan zembil. Toplu listedeki her bağlantı içine renkli bir meyve ekler; arama sürerken sallanır. */
+@Composable
+private fun HeroBasket(swinging: Boolean, fruits: Int, modifier: Modifier) {
+    val angle = if (!swinging) 0f else rememberInfiniteTransition(label = "salınım").animateFloat(-7f, 7f, infiniteRepeatable(tween(800, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "salınım").value
+    val filled by animateFloatAsState(fruits.coerceAtMost(5).toFloat(), tween(450), label = "meyve")
+    val colors = listOf(nova.image, nova.video, nova.file, nova.audio, Pistachio)
+    Canvas(modifier.graphicsLayer { rotationZ = angle; transformOrigin = TransformOrigin(.5f, 0f) }) {
+        val w = size.width; val h = size.height; val rim = h * .56f; val rope = Stroke(2.5.dp.toPx(), cap = StrokeCap.Round)
+        drawLine(Cream, Offset(w / 2, 0f), Offset(w / 2, h * .24f), rope.width)
+        drawPath(Path().apply { moveTo(w * .1f, rim); quadraticTo(w * .2f, h * .27f, w / 2, h * .24f); quadraticTo(w * .8f, h * .27f, w * .9f, rim) }, Cream, style = rope)
+        // Meyveler ağzın arkasında durur, sırayla yükselir.
+        for ((i, x) in listOf(.5f, .28f, .72f, .39f, .61f).withIndex().reversed()) {
+            val up = (filled - i).coerceIn(0f, 1f); if (up == 0f) continue
+            val r = w * .125f; val y = rim + r - (if (i < 3) r * 1.45f else r * 2.1f) * up
+            drawCircle(colors[i], r, Offset(w * x, y)); drawLine(Ink, Offset(w * x, y - r * .75f), Offset(w * x + r * .25f, y - r * 1.25f), 2.dp.toPx(), StrokeCap.Round)
+        }
+        val body = Path().apply { moveTo(w * .06f, rim); lineTo(w * .94f, rim); lineTo(w * .84f, h * .88f); quadraticTo(w * .81f, h * .98f, w * .7f, h * .98f); lineTo(w * .3f, h * .98f); quadraticTo(w * .19f, h * .98f, w * .16f, h * .88f); close() }
+        clipPath(body) {
+            drawRect(BasketShade)
+            val rows = 4; val cell = w * .17f; val rh = (h - rim) / rows; val g = 1.5.dp.toPx()
+            for (r in 0 until rows) for (c in -1..6) drawRoundRect(if ((r + c) % 2 == 0) BasketLight else BasketMid, Offset(c * cell + (if (r % 2 == 0) 0f else cell / 2) + g, rim + r * rh + g), Size(cell - g * 2, rh - g * 2), CornerRadius(4.dp.toPx()))
+        }
+        drawRoundRect(BasketLight, Offset(0f, rim - 5.dp.toPx()), Size(w, 12.dp.toPx()), CornerRadius(6.dp.toPx()))
+    }
+}
+private val BasketLight = Color(0xFFFFDFA3)
+private val BasketMid = Color(0xFFF2BC6B)
+private val BasketShade = Color(0xFFC98638)
+
+/** Yalnızca o türü arar, desteklenen siteleri gösterir. */
 @Composable
 private fun KindTile(kind: MediaKind, title: String, text: String, modifier: Modifier, onClick: () -> Unit) = Row(
-    modifier.clip(CardShape).background(kind.color()).clickable(role = Role.Button, onClick = onClick).padding(14.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically
+    modifier.clip(CardShape).background(nova.surface).clickable(role = Role.Button, onClick = onClick).padding(14.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically
 ) {
-    Icon(kind.icon(), null, Modifier.size(26.dp), Ink)
-    Column { Text(title, style = MaterialTheme.typography.titleMedium, color = Ink); Text(text, style = MaterialTheme.typography.bodySmall, color = Ink) }
+    Badge(kind.icon(), kind.color())
+    Column { Text(title, style = MaterialTheme.typography.titleSmall, color = nova.text); Text(text, style = MaterialTheme.typography.bodySmall, color = nova.muted) }
 }
 
 @Composable
-private fun MiniRow(d: DownloadEntity, live: LiveProgress?, onClick: () -> Unit, modifier: Modifier) = Box(modifier.fillMaxWidth().clip(ControlShape).clickable(role = Role.Button, onClick = onClick)) {
-    Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
-        Thumb(d.thumbModel(), d.kind, Modifier.size(54.dp), d.imageHeaders())
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-            Text(d.fileName.ifBlank { d.title }, style = MaterialTheme.typography.titleSmall, color = nova.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (d.status == DownloadStatus.RUNNING || d.status == DownloadStatus.PROCESSING) NovaProgress(live?.fraction)
-            else Text(if (d.status == DownloadStatus.DONE) "${d.kind.label()} · ${Format.bytes(d.totalBytes)}" else statusText(d, live), style = MaterialTheme.typography.bodySmall, color = if (d.status == DownloadStatus.FAILED) nova.error else nova.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
+private fun MiniRow(d: DownloadEntity, live: LiveProgress?, onClick: () -> Unit) = Row(
+    Modifier.fillMaxWidth().clip(ControlShape).clickable(role = Role.Button, onClick = onClick).padding(8.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically
+) {
+    Thumb(d.thumbModel(), d.kind, Modifier.size(52.dp), d.imageHeaders())
+    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+        Text(d.fileName.ifBlank { d.title }, style = MaterialTheme.typography.titleSmall, color = nova.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (d.status == DownloadStatus.RUNNING || d.status == DownloadStatus.PROCESSING) NovaProgress(live?.fraction)
+        else Text(statusText(d, live), style = MaterialTheme.typography.bodySmall, color = if (d.status == DownloadStatus.FAILED) nova.error else nova.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+@Composable
+private fun RecentCard(d: DownloadEntity, onClick: () -> Unit, modifier: Modifier) = Column(modifier.width(150.dp).clip(CardShape).background(nova.surface).clickable(role = Role.Button, onClick = onClick)) {
+    Thumb(d.thumbModel(), d.kind, Modifier.fillMaxWidth().height(104.dp), d.imageHeaders())
+    Column(Modifier.padding(horizontal = 14.dp, vertical = 11.dp)) {
+        Text(d.fileName.ifBlank { d.title }, style = MaterialTheme.typography.titleSmall, color = nova.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text("${d.kind.label()} · ${Format.bytes(d.totalBytes)}", style = MaterialTheme.typography.bodySmall, color = nova.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }

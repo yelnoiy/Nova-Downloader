@@ -191,7 +191,7 @@ private fun NovaRoot(vm: MainViewModel) {
                 }
                 if (current != "oynatici" && current != "gorsel-ac") TrayBar(tray, live, vm::traySeen, { nav.tab("indirmeler") })
                 AnimatedVisibility(!wide && !full) {
-                    Row(Modifier.fillMaxWidth().background(nova.surface).padding(horizontal = 4.dp, vertical = 6.dp)) { tabs.forEach { TabItem(it, it.route == section, badge(it), Modifier.weight(1f)) { open(it) } } }
+                    Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 8.dp).clip(CircleShape).background(nova.surface).padding(6.dp)) { tabs.forEach { TabItem(it, it.route == section, badge(it), Modifier.weight(1f)) { open(it) } } }
                 }
             }
         }
@@ -200,12 +200,12 @@ private fun NovaRoot(vm: MainViewModel) {
 
 @Composable
 private fun TabItem(tab: Tab, selected: Boolean, badge: Int, modifier: Modifier, onClick: () -> Unit) {
-    val bg by animateColorAsState(if (selected) nova.accent else nova.accent.copy(alpha = 0f), label = "sekme zemini")
-    Column(modifier.heightIn(min = 56.dp).selectable(selected, role = Role.Tab, onClick = onClick), Arrangement.spacedBy(3.dp, Alignment.CenterVertically), Alignment.CenterHorizontally) {
+    val bg by animateColorAsState(if (selected) nova.accentSoft else nova.accentSoft.copy(alpha = 0f), label = "sekme zemini")
+    Column(modifier.heightIn(min = 58.dp).clip(CircleShape).background(bg).selectable(selected, role = Role.Tab, onClick = onClick), Arrangement.spacedBy(3.dp, Alignment.CenterVertically), Alignment.CenterHorizontally) {
         Box {
-            Box(Modifier.clip(ControlShape).background(bg).padding(horizontal = 18.dp, vertical = 5.dp)) { Icon(tab.icon, null, Modifier.size(22.dp), if (selected) nova.onAccent else nova.muted) }
+            Box(Modifier.padding(horizontal = 12.dp)) { Icon(tab.icon, null, Modifier.size(22.dp), if (selected) nova.accentText else nova.muted) }
             if (badge > 0) Text(if (badge > 99) "99+" else "$badge", Modifier.align(Alignment.TopEnd).clip(CircleShape).background(nova.video).padding(horizontal = 5.dp), style = MaterialTheme.typography.labelSmall, color = Ink)
         }
-        Text(tab.title, style = MaterialTheme.typography.labelMedium, color = if (selected) nova.text else nova.muted, maxLines = 1)
+        Text(tab.title, style = MaterialTheme.typography.labelMedium, color = if (selected) nova.accentText else nova.muted, maxLines = 1)
     }
 }

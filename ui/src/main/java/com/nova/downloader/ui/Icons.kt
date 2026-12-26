@@ -8,11 +8,11 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.addPathNodes
 import androidx.compose.ui.unit.dp
 
-/** Uygulamanın kendi ikon seti: 24 birimlik alan, hasır gibi düz kesik uçlu 2 birimlik çizgi. */
+/** Uygulamanın kendi ikon seti: 24 birimlik alan, yuvarlak uçlu 2 birimlik çizgi. */
 object NovaIcons {
     private fun line(vararg d: String, fill: String? = null): Lazy<ImageVector> = lazy {
         ImageVector.Builder(defaultWidth = 24.dp, defaultHeight = 24.dp, viewportWidth = 24f, viewportHeight = 24f).apply {
-            d.forEach { addPath(addPathNodes(it), stroke = SolidColor(Color.Black), strokeLineWidth = 2f, strokeLineCap = StrokeCap.Square, strokeLineJoin = StrokeJoin.Miter) }
+            d.forEach { addPath(addPathNodes(it), stroke = SolidColor(Color.Black), strokeLineWidth = 2f, strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round) }
             fill?.let { addPath(addPathNodes(it), fill = SolidColor(Color.Black)) }
         }.build()
     }

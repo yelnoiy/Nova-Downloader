@@ -11,6 +11,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -168,7 +169,7 @@ fun BrowserScreen(startUrl: String?, onClose: () -> Unit, onAnalyzing: () -> Uni
         if (googleNotice) GoogleNotice { googleNotice = false }
         Row(Modifier.fillMaxWidth().background(nova.surface).padding(start = 4.dp, end = 4.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             IconBtn(NovaIcons.Close, "Tarayıcıyı kapat", onClose)
-            Row(Modifier.weight(1f).height(46.dp).clip(ControlShape).background(nova.raised).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.weight(1f).height(48.dp).clip(CircleShape).background(nova.raised).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(if (page.startsWith("http://")) NovaIcons.Alert else NovaIcons.Globe, null, Modifier.size(17.dp), if (page.startsWith("http://")) nova.warn else nova.muted)
                 BasicTextField(address, { address = it }, Modifier.weight(1f).padding(start = 9.dp).semantics { contentDescription = "Adres" }, singleLine = true,
                     textStyle = MaterialTheme.typography.bodyMedium.copy(color = nova.text), cursorBrush = SolidColor(nova.accentText),

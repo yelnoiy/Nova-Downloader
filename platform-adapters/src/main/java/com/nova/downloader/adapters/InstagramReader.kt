@@ -20,7 +20,7 @@ class InstagramReader(private val fetcher: PageFetcher, private val sniffer: Pag
     @Volatile private var missed: Pair<String, Long>? = null
 
     /** Doğrudan isteğin sonucu. [video]: gönderi video ama adresi sayfada yok. [read]: sayfa okunabildi, tarayıcıda açmak yeni bir şey vermez. */
-    data class Quick(val code: String?, val post: InstagramPost?, val video: Boolean, val read: Boolean, /** Adresi olmayan videonun kapağı ve yazarı. */ val cover: InstagramPost? = null)
+    data class Quick(val code: String?, val post: InstagramPost?, val video: Boolean, val read: Boolean, /** Adresi olmayan videonun kapağı ve yazarı. */ val cover: InstagramPost? = null, /** Bütün öğeleri görülen ama bir videosunun adresi eksik olan gönderi. */ val seen: InstagramPost? = null)
 
     // Ön bilgi ile asıl okuma aynı anda sorar; siteye tek istek gider.
     private val lock = Mutex()
@@ -36,7 +36,7 @@ class InstagramReader(private val fetcher: PageFetcher, private val sniffer: Pag
         val code = InstagramEmbed.code(url) ?: if (InstagramEmbed.isShareLink(url)) quiet { InstagramEmbed.code(fetcher.open(url).url) } else return Quick(null, null, false, true)
         val post = code?.let { quiet { InstagramEmbed.parse(fetcher.text(embed(it), OPEN)) } }
         val hidden = post != null && !post.partial && post.items.size == 1 && post.items[0].let { it.isVideo && it.video == null }
-        return Quick(code, good(url, post), hidden || InstagramEmbed.isVideoLink(url), hidden, post.takeIf { hidden })
+        return Quick(code, good(url, post), hidden || InstagramEmbed.isVideoLink(url), hidden, post.takeIf { hidden }, post?.takeIf { !it.partial })
     }
 
     /** Sayfaları telefonun tarayıcısında açar; saniyeler sürebilir. */

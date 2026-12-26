@@ -5,7 +5,10 @@ import com.nova.downloader.ui.color
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -125,7 +128,7 @@ private fun VideoResult(media: MediaAnalysis, onClear: () -> Unit, onDownload: (
             if (!audioOnlySource && source.hasAudioOnly) item { Segments(listOf("Video", "Yalnızca ses"), if (audioMode) 1 else 0, { audioMode = it == 1 }) }
             if (!audioMode) {
                 item {
-                    Column(Modifier.animateContentSize(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Column(Modifier.animateContentSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         SectionTitle("Çözünürlük")
                         source.qualities.forEachIndexed { i, q -> QualityRow(q, i == quality) { quality = i; if (media.pending) wanted = q.height } }
                     }
@@ -176,7 +179,7 @@ private fun MediaCard(media: MediaAnalysis, source: VideoSource, onPreview: () -
         Box(Modifier.clip(CardShape).fillMaxWidth().heightIn(max = 260.dp).aspectRatio(16 / 9f, matchHeightConstraintsFirst = false).then(if (source.previewUrl != null) Modifier.clickable(onClickLabel = "Önizle", onClick = onPreview) else Modifier)) {
             if (media.thumbnail != null) NetImage(media.thumbnail, null, Modifier.matchParentSize(), source.headers) else Box(Modifier.matchParentSize().background(media.kind.color()))
             Box(Modifier.matchParentSize().background(Brush.verticalGradient(0.6f to Color.Transparent, 1f to Color.Black.copy(alpha = .55f))))
-            if (source.previewUrl != null) Box(Modifier.align(Alignment.Center).size(64.dp).clip(ControlShape).background(nova.accent), Alignment.Center) { Icon(NovaIcons.PlayFill, "Önizle", Modifier.size(30.dp), nova.onAccent) }
+            if (source.previewUrl != null) Box(Modifier.align(Alignment.Center).size(68.dp).clip(CircleShape).background(nova.accent), Alignment.Center) { Icon(NovaIcons.PlayFill, "Önizle", Modifier.size(30.dp), nova.onAccent) }
             media.durationSec?.let { Text(Format.duration(it), Modifier.align(Alignment.BottomEnd).padding(10.dp), style = MaterialTheme.typography.labelMedium, color = Color.White) }
         }
         Column(Modifier.padding(top = 14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -188,10 +191,10 @@ private fun MediaCard(media: MediaAnalysis, source: VideoSource, onPreview: () -
 
 @Composable
 private fun QualityRow(q: Quality, selected: Boolean, onClick: () -> Unit) {
-    val bg by animateColorAsState(if (selected) nova.accent else nova.accent.copy(alpha = 0f), label = "seçim")
-    val main = if (selected) nova.onAccent else nova.text
-    val side = if (selected) nova.onAccent else nova.muted
-    Row(Modifier.fillMaxWidth().heightIn(min = 60.dp).clip(ControlShape).background(bg).selectable(selected, role = Role.RadioButton, onClick = onClick).padding(horizontal = 14.dp, vertical = 8.dp),
+    val bg by animateColorAsState(if (selected) nova.accentSoft else nova.surface, label = "seçim")
+    val main = if (selected) nova.accentText else nova.text
+    val side = if (selected) nova.text else nova.muted
+    Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).clip(RoundedCornerShape(22.dp)).background(bg).then(if (selected) Modifier.border(2.dp, nova.accentText, RoundedCornerShape(22.dp)) else Modifier).selectable(selected, role = Role.RadioButton, onClick = onClick).padding(horizontal = 18.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(q.label, Modifier.widthIn(min = 76.dp), style = MaterialTheme.typography.titleLarge, color = main)
         val sharp = if (q.height >= 2160) "4K" else if (q.height >= 1440) "2K" else null

@@ -33,7 +33,7 @@ class InstagramAdapter(
         // Adresi gömme sayfasında bulunmayan videoda gizli sayfaları beklemek yerine doğrudan yt-dlp'ye sorulur.
         if (video && fallback == null) throw NovaException(ErrorKind.BLOCKED)
         var failure: NovaException? = null
-        suspend fun ask() = try { fallback?.analyze(url) } catch (e: NovaException) { failure = e; null }
+        suspend fun ask() = try { fallback?.analyze(url)?.let { withPhotos(it, quick) } } catch (e: NovaException) { failure = e; null }
         if (video) ask()?.let { return it }
         quick?.let { reader.slow(url, it) }?.let { (code, post) -> return result(url, code, post) }
         if (!video) ask()?.let { return it }
@@ -42,6 +42,12 @@ class InstagramAdapter(
         }
         if (InstagramEmbed.code(url) == null && !InstagramEmbed.isShareLink(url)) return null
         throw NovaException(ErrorKind.BLOCKED)
+    }
+
+    /** yt-dlp yalnızca videoları verir; karışık gönderinin sayfada görülen fotoğrafları kaybolmasın. */
+    private fun withPhotos(m: MediaAnalysis, quick: InstagramReader.Quick?): MediaAnalysis {
+        val seen = quick?.seen ?: return m
+        return result(m.pageUrl, quick.code ?: return m, seen).images.takeIf { it.isNotEmpty() }?.let { m.copy(images = it) } ?: m
     }
 
     /** Adresi hemen gelen gönderide gereksizdir; yalnızca yt-dlp beklenecekse kapak ve açıklama önden gösterilir. */
