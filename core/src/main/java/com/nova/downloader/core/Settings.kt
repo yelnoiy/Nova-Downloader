@@ -54,7 +54,9 @@ data class NovaSettings(
     /** Çubukların arkasındaki içeriği büken cam görünümü. */
     val glass: Boolean = true,
     val subtitle: SubtitleLang = SubtitleLang.NONE,
-    val accent: Accent = Accent.NAR
+    val accent: Accent = Accent.NAR,
+    /** Kısayol, bağlantıda birden çok fotoğraf varsa hangilerinin ineceğini küçük bir pencerede sorar. */
+    val pickPhotos: Boolean = false
 ) {
     /** Bu türün kaydedileceği seçili klasör; boşsa İndirilenler/Zembil. */
     fun folderFor(kind: MediaKind) = if (kind == MediaKind.IMAGE || kind == MediaKind.GALLERY) imageFolderUri.ifEmpty { folderUri } else folderUri

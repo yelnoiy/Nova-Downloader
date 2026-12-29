@@ -117,8 +117,8 @@ class BulkList @Inject constructor(private val session: AnalysisSession, private
         change(url) { it.copy(reading = true) }
         val job = scope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
             try {
-                val media = gate.withPermit { session.find(url).let { m -> pick(m, session.platforms.any { it.matches(url) && it.displayName == m.platform }) } }
-                val empty = if (count(media) == 0) "Burada indirilebilecek bir şey bulunamadı." else null
+                val media = look(url)
+                val empty = if (count(media) == 0) EMPTY else null
                 change(url) { it.copy(media = media.takeIf { empty == null }, error = empty, reading = false) }
                 flush()
             } catch (e: CancellationException) { throw e } catch (e: Exception) {
@@ -128,6 +128,9 @@ class BulkList @Inject constructor(private val session: AnalysisSession, private
         jobs.put(url, job)?.cancel()
         job.start()
     }
+
+    /** Bağlantıyı listeye koymadan okur. */
+    suspend fun look(url: String): MediaAnalysis = gate.withPermit { session.find(url).let { m -> pick(m, session.platforms.any { it.matches(url) && it.displayName == m.platform }) } }
 
     /**
      * Tanınan sitede gönderinin tamamı alınır. Diğer sayfalarda videonun yanındaki resimler sayfa süsü,
@@ -165,13 +168,15 @@ class BulkList @Inject constructor(private val session: AnalysisSession, private
 
     companion object {
         const val LIMIT = 100
+        const val EMPTY = "Burada indirilebilecek bir şey bulunamadı."
         private const val SMALL = 200
         private const val PER_PAGE = 200
 
         fun count(m: MediaAnalysis) = m.images.size + m.videos.size + if (m.file != null) 1 else 0
 
-        fun entities(m: MediaAnalysis, q: BulkQuality, s: NovaSettings): List<DownloadEntity> =
-            Requests.images(m, m.images.indices.toList(), s) + m.videos.map { v ->
+        /** [images] ve [videos]: gönderiden istenenlerin sırası. */
+        fun entities(m: MediaAnalysis, q: BulkQuality, s: NovaSettings, images: List<Int> = m.images.indices.toList(), videos: List<Int> = m.videos.indices.toList()): List<DownloadEntity> =
+            Requests.images(m, images, s) + videos.map { m.videos[it] }.map { v ->
                 Requests.video(m, (q == BulkQuality.AUDIO && v.hasAudioOnly || v.qualities.isEmpty()).let { sound -> VideoChoice(v, quality(v.qualities, if (q == BulkQuality.AUDIO) BulkQuality.BEST else q), audio = AudioFormat.MP3.takeIf { sound }, asMovie = !sound && m.kind == MediaKind.MOVIE) }, s)
             } + listOfNotNull(m.file?.let { Requests.file(m, it) })
 

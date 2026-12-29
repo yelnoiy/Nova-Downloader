@@ -2,10 +2,18 @@ package com.nova.downloader
 
 import android.content.Context
 import android.content.Intent
+import android.graphics.Color
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.viewModels
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.hilt.work.HiltWorker
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingWorkPolicy
@@ -13,11 +21,13 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.OutOfQuotaPolicy
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import com.nova.downloader.core.BulkQuality
 import com.nova.downloader.core.Playlists
 import com.nova.downloader.core.SettingsRepository
 import com.nova.downloader.core.Urls
 import com.nova.downloader.engine.Notices
 import com.nova.downloader.ui.Clipboard
+import com.nova.downloader.ui.NovaTheme
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
 import dagger.hilt.android.AndroidEntryPoint
@@ -42,15 +52,23 @@ abstract class InstantActivity : ComponentActivity() {
         val urls = Urls.extractAll(text)
         if (openPlaylist(urls)) return
         lifecycleScope.launch {
-            val quality = settings.settings.first().quickQuality
-            val message = if (urls.isEmpty()) missing else if (!bulk.quick(urls, quality)) "Zembil: toplu liste dolu, önce listeyi boşalt" else {
-                QuickWorker.start(applicationContext)
-                "Zembil indiriyor: ${quality.label}"
-            }
-            Toast.makeText(applicationContext, message, Toast.LENGTH_LONG).show()
-            finish()
+            val s = settings.settings.first()
+            if (s.pickPhotos && mayHavePhotos(urls) && ask(urls)) return@launch
+            leave(if (urls.isEmpty()) missing else bulk.quickly(applicationContext, urls, s.quickQuality))
         }
     }
+
+    /** true: indirilecekler ekranda seçtirilecek. */
+    protected open fun ask(urls: List<String>) = false
+
+    protected fun leave(message: String) { Toast.makeText(applicationContext, message, Toast.LENGTH_LONG).show(); finish() }
+}
+
+/** Bağlantıları arka planda indirtir ve ekranda gösterilecek sözü döndürür. */
+internal suspend fun BulkList.quickly(c: Context, urls: List<String>, quality: BulkQuality): String {
+    if (!quick(urls, quality)) return "Zembil: toplu liste dolu, önce listeyi boşalt"
+    QuickWorker.start(c)
+    return "Zembil indiriyor: ${quality.label}"
 }
 
 /** Paylaş menüsündeki "Zembil ile hemen indir". */
@@ -62,10 +80,33 @@ class QuickDownloadActivity : InstantActivity() {
     }
 }
 
-/** Bildirim panelindeki düğme ve widget: kopyalanmış bağlantıyı indirir. */
+/** Bildirim panelindeki düğme ve widget: kopyalanmış bağlantıyı indirir. Ayar açıksa birden çok fotoğrafı önce [PickWindow] ile seçtirir. */
 @AndroidEntryPoint
 class PasteActivity : InstantActivity() {
+    private val picker: PickViewModel by viewModels()
     private var read = false
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        // Ekran döndüğünde pencere kaldığı yerden sürer; pano yeniden okunmaz.
+        if (picker.state.value != null) { read = true; show() }
+    }
+
+    override fun ask(urls: List<String>): Boolean { picker.open(urls); show(); return true }
+
+    private fun show() {
+        SystemBarStyle.dark(Color.TRANSPARENT).let { enableEdgeToEdge(it, it) }
+        setContent {
+            val s by picker.settings.collectAsStateWithLifecycle()
+            val state by picker.state.collectAsStateWithLifecycle()
+            LaunchedEffect(state?.done) { state?.done?.let(::leave) }
+            s?.let { NovaTheme(it.theme, it.glass, it.accent) { state?.takeIf { p -> p.done == null }?.let { p -> PickWindow(p, ::finish, picker::skip, picker::retry, picker::send) } } }
+        }
+    }
+
+    // Ana ekrana dönülünce pencere arkada, bir daha ulaşılamayacak biçimde kalmasın.
+    override fun onUserLeaveHint() { super.onUserLeaveHint(); if (picker.state.value != null) finish() }
+
     // Android panoyu yalnızca odaktaki pencereye verir; onCreate sırasında pano boş görünür.
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)

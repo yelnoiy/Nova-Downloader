@@ -157,6 +157,7 @@ class ScreensTest {
         rule.onNodeWithText("Bildirim paneline ekle").performClick(); rule.onNodeWithText("Ana ekrana widget ekle").performClick(); assertEquals(listOf("panel", "widget"), asked)
         rule.onNodeWithContentDescription("Deniz").performClick(); assertEquals(Accent.DENIZ, s.accent)
         rule.onNodeWithText("Türkçe").performClick(); assertEquals(SubtitleLang.TR, s.subtitle)
+        rule.onNodeWithText("Fotoğrafları seçerek indir").performClick(); assertTrue(s.pickPhotos)
     }
     @Test fun `renkler`() {
         rule.mainClock.autoAdvance = false

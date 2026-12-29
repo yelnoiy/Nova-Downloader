@@ -147,6 +147,7 @@ fun SettingsScreen(
         item {
             Group("Kısayollar", NovaIcons.Paste, nova.audio) {
                 Text("Bağlantıyı kopyala, düğmeye bas: Zembil açılmadan, yukarıda seçtiğin kaliteyle iner.", style = MaterialTheme.typography.bodyMedium, color = nova.muted)
+                SwitchRow("Fotoğrafları seçerek indir", "Bağlantıda birden fazla fotoğraf varsa küçük bir pencere açılır; istediklerini seçip onaylarsın. Kapalıyken hepsi iner.", s.pickPhotos) { v -> set { it.copy(pickPhotos = v) } }
                 GhostButton("Bildirim paneline ekle", onTile, Modifier.fillMaxWidth(), NovaIcons.Download)
                 Text("Kendiliğinden eklenmezse: denetim merkezini aç, düzenle simgesine bas. Uygulama geçişleri bölümünde Zembil ile indir'in artısına dokun.", style = MaterialTheme.typography.bodySmall, color = nova.muted)
                 GhostButton("Ana ekrana widget ekle", onWidget, Modifier.fillMaxWidth(), NovaIcons.Home)
