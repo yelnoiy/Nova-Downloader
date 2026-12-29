@@ -156,14 +156,42 @@ object YtInfo {
             q.filter { (it.fps ?: 0) == top }.let { same -> same.filter { it.codec == "H.264" }.maxByOrNull { it.sizeBytes ?: 0 } ?: same.maxBy { it.sizeBytes ?: 0 } }
         }.sortedByDescending { it.height }
         val all = qualities.ifEmpty { if (video.isNotEmpty()) listOf(Quality(0, sizeBytes = video.firstNotNullOfOrNull { size(it) }?.first, sizeIsEstimate = true, selector = "bv*+ba/b")) else emptyList() }
-        val preview = usable.filter { it.str("acodec") != "none" && it.str("vcodec") != "none" }.maxByOrNull { it.num("height") ?: 0 }?.str("url")
+        val preview = preview(usable)
         return VideoSource(
             id = item?.toString() ?: "ana", url = pageUrl, label = e.str("title") ?: "Video", transport = Transport.YTDLP, qualities = all,
             hasAudioOnly = true, subtitles = subtitles(e, "subtitles", false) + subtitles(e, "automatic_captions", true).filter { it.lang in setOf("tr", "en") },
-            previewUrl = preview, live = e.optBoolean("is_live"), playlistItem = item,
+            previewUrl = preview?.url, previewAudio = preview?.audio, previewHeaders = preview?.headers.orEmpty(), durationSec = duration?.takeIf { it > 0 }?.toLong(), live = e.optBoolean("is_live"), playlistItem = item,
             hasWebm = video.any { it.str("ext") == "webm" } && usable.any { it.str("ext") == "webm" && it.str("acodec") != "none" },
             track = e.str("track"), artist = e.str("artist") ?: (e.str("uploader") ?: e.str("channel"))?.removeSuffix(" - Topic"), thumbnail = e.str("thumbnail")
         )
+    }
+
+    private class Preview(val url: String, val audio: String?, val headers: Map<String, String>)
+
+    /**
+     * İndirmeden oynatılacak adres. Görüntü ile sesi birlikte veren dosya yoksa (YouTube'da sık olur) küçük bir görüntü ile ayrı ses,
+     * o da yoksa sitenin yayın listesi verilir.
+     */
+    private fun preview(usable: List<JSONObject>): Preview? {
+        fun JSONObject.direct() = str("url") != null && (str("protocol") ?: "https").let { it == "http" || it == "https" }
+        fun JSONObject.height() = num("height") ?: 0
+        usable.filter { it.str("url") != null && it.str("acodec") != "none" && it.str("vcodec") != "none" }.maxByOrNull { it.height() }?.let { return Preview(it.str("url")!!, null, headers(it)) }
+        val pictures = usable.filter { it.str("vcodec") != "none" }
+        val sound = usable.filter { it.str("vcodec") == "none" && it.str("acodec") != "none" && it.direct() }.maxByOrNull { (if (it.str("ext") == "m4a") 1000.0 else .0) + (it.optDouble("abr").takeIf { b -> !b.isNaN() } ?: .0) }
+        val small = pictures.filter { it.direct() }.let { l -> l.filter { it.height() in 1..480 }.maxByOrNull { it.height() * 2 + if (it.str("vcodec").orEmpty().startsWith("avc")) 1 else 0 } ?: l.minByOrNull { it.height() } }
+        if (small != null && sound != null) return Preview(small.str("url")!!, sound.str("url"), headers(small))
+        pictures.firstOrNull { it.str("manifest_url") != null }?.let { return Preview(it.str("manifest_url")!!, null, headers(it)) }
+        return (small ?: sound)?.let { Preview(it.str("url")!!, null, headers(it)) }
+    }
+
+    private val cookieRules = setOf("domain", "path", "expires", "secure", "version", "httponly", "max-age", "samesite", "comment")
+
+    /** Bazı siteler (örneğin TikTok) videoyu yalnızca sayfayı okuyan istemcinin başlıkları ve çereziyle verir. */
+    private fun headers(f: JSONObject): Map<String, String> = buildMap {
+        f.optJSONObject("http_headers")?.let { h -> h.keys().forEach { k -> h.str(k)?.let { put(k, it) } } }
+        remove("Accept-Encoding")
+        f.str("cookies")?.split("; ")?.filter { '=' in it && it.substringBefore('=').trim().lowercase() !in cookieRules }
+            ?.joinToString("; ") { "${it.substringBefore('=').trim()}=${it.substringAfter('=').trim().removeSurrounding("\"")}" }?.takeIf { it.isNotEmpty() }?.let { put("Cookie", it) }
     }
 
     private fun subtitles(e: JSONObject, key: String, auto: Boolean): List<SubtitleTrack> = e.optJSONObject(key)?.let { o ->

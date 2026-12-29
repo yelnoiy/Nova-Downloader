@@ -34,15 +34,12 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.datasource.DefaultDataSource
-import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.PlayerView
 import com.nova.downloader.core.FileTypes
 import com.nova.downloader.ui.*
 
-data class PlayerRequest(val url: String, val title: String, val headers: Map<String, String> = emptyMap(), /** adres, dosya adı */ val subtitles: List<Pair<String, String>> = emptyList(), /** Kilitli klasörden açıldı. */ val secret: Boolean = false)
+data class PlayerRequest(val url: String, val title: String, val headers: Map<String, String> = emptyMap(), /** adres, dosya adı */ val subtitles: List<Pair<String, String>> = emptyList(), /** Kilitli klasörden açıldı. */ val secret: Boolean = false, /** Sesi ayrı duran önizlemelerde sesin adresi. */ val audio: String? = null)
 data class ViewItem(val url: String, val thumb: String, val headers: Map<String, String>)
 data class ViewerRequest(val items: List<ViewItem>, val start: Int, val secret: Boolean = false)
 
@@ -53,14 +50,13 @@ fun PlayerScreen(r: PlayerRequest, onClose: () -> Unit) {
     var position by rememberSaveable(r.url) { mutableLongStateOf(0L) }
     var error by remember(r) { mutableStateOf(false) }
     val player = remember(r) {
-        val http = DefaultHttpDataSource.Factory().setAllowCrossProtocolRedirects(true).setDefaultRequestProperties(r.headers)
-        ExoPlayer.Builder(context).setMediaSourceFactory(DefaultMediaSourceFactory(DefaultDataSource.Factory(context, http))).setHandleAudioBecomingNoisy(true)
+        ExoPlayer.Builder(context).setHandleAudioBecomingNoisy(true)
             .setAudioAttributes(androidx.media3.common.AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true).build().apply {
                 val subs = r.subtitles.mapIndexed { i, (u, name) ->
                     MediaItem.SubtitleConfiguration.Builder(Uri.parse(u)).setMimeType(if (FileTypes.extOf(name) == "vtt") "text/vtt" else "application/x-subrip")
                         .setLanguage(name.substringBeforeLast('.').substringAfterLast('.', "")).setSelectionFlags(if (i == 0) C.SELECTION_FLAG_DEFAULT else 0).build()
                 }
-                setMediaItem(MediaItem.Builder().setUri(r.url).setSubtitleConfigurations(subs).build(), position)
+                setMediaSource(mediaSource(context, mediaItem(r.url).setSubtitleConfigurations(subs).build(), r.audio, r.headers), position)
                 addListener(object : Player.Listener { override fun onPlayerError(e: PlaybackException) { error = true } })
                 prepare(); playWhenReady = true
             }

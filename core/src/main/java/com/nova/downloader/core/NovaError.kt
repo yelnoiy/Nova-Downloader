@@ -29,6 +29,8 @@ enum class ErrorKind(val message: String, val retryable: Boolean = false) {
     NO_AUDIO("Bu videoda ses yok."),
     TOO_LONG("Bu video seçtiğin boyuta sığmayacak kadar uzun. Daha büyük bir boyut seç."),
     CONVERT("Dosya dönüştürülemedi. Bozuk ya da desteklenmeyen bir biçimde olabilir."),
+    SUBTITLE("Altyazı okunamadı. SRT ya da VTT dosyası seç."),
+    REVERSE_LONG("Tersten oynatma en çok 10 dakikalık kısımda çalışır. Daha kısa bir kısım seç."),
     UNKNOWN("Beklenmeyen bir hata oluştu.")
 }
 

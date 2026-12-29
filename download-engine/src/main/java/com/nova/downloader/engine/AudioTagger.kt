@@ -31,17 +31,30 @@ class AudioTagger @Inject constructor(client: OkHttpClient) {
         } catch (e: CancellationException) { throw e } catch (_: Exception) { /* Dosya etiketsiz kalır. */ } finally { out.delete() }
     }
 
-    private fun cover(url: String, headers: Map<String, String>): ByteArray? {
+    /** Kapağı JPEG olarak [to] dosyasına yazar; alınamazsa false. [square]: müzik için ortası kare kesilir. */
+    suspend fun picture(url: String, headers: Map<String, String>, square: Boolean, to: File): Boolean = runInterruptible(Dispatchers.IO) {
+        try { cover(url, headers, square)?.let { to.writeBytes(it); true } ?: false } catch (_: java.io.IOException) { false } catch (_: IllegalArgumentException) { false }
+    }
+
+    private fun cover(url: String, headers: Map<String, String>, middle: Boolean = true): ByteArray? {
         val bytes = http.newCall(Request.Builder().url(url).apply { headers["Referer"]?.let { header("Referer", it) } }.build()).execute().use { r ->
             if (!r.isSuccessful) return null
             r.body!!.source().let { s -> if (s.request(MAX + 1)) return null; s.buffer.readByteArray() }
         }
-        return square(bytes)
+        return if (middle) square(bytes) else jpeg(bytes)
     }
 
     companion object {
         private const val MAX = 8L shl 20
         private const val SIDE = 800
+
+        /** Siteler kapağı çoğunlukla WebP verir; video kapları JPEG ister. */
+        fun jpeg(bytes: ByteArray): ByteArray? {
+            val size = BitmapFactory.Options().apply { inJustDecodeBounds = true }; BitmapFactory.decodeByteArray(bytes, 0, bytes.size, size)
+            var sample = 1; while (maxOf(size.outWidth, size.outHeight) / sample > 1920) sample *= 2
+            val b = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample }) ?: return null
+            return ByteArrayOutputStream().also { b.compress(Bitmap.CompressFormat.JPEG, 90, it) }.toByteArray()
+        }
 
         /** Müzik uygulamaları kapağı kare gösterir; görselin ortası alınır. */
         fun square(bytes: ByteArray): ByteArray? {

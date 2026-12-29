@@ -13,6 +13,7 @@ import com.nova.downloader.core.NovaSettings
 import com.nova.downloader.core.Quality
 import com.nova.downloader.core.SubtitleFormat
 import com.nova.downloader.core.Transport
+import com.nova.downloader.core.Urls
 import com.nova.downloader.core.VideoSource
 import com.nova.downloader.database.DownloadEntity
 
@@ -31,6 +32,9 @@ data class Clip(val start: Long, val end: Long?) {
 
 /** Ekranlardaki seçimleri merkezi kuyruğun kayıtlarına çevirir. */
 object Requests {
+    /** SponsorBlock yalnızca YouTube videolarını bilir. */
+    fun sponsored(page: String) = Urls.hostIs(page, "youtube.com", "youtu.be")
+
     fun video(m: MediaAnalysis, c: VideoChoice, s: NovaSettings): DownloadEntity {
         val title = if (m.videos.size > 1 && c.source.label.isNotBlank()) "${m.title} - ${c.source.label}".takeIf { c.source.label != m.title } ?: m.title else m.title
         val label = if (c.audio != null) "ses" else c.quality?.label?.takeIf { c.quality.height > 0 && !c.quality.upTo }
@@ -40,14 +44,19 @@ object Requests {
         // Doğrudan dosyadan ses ya da bölüm çıkarmak dönüştürme gerektirir; bu iş yt-dlp + FFmpeg'e verilir.
         val direct = c.source.transport == Transport.HTTP && c.audio == null && c.clip == null
         val size = c.quality?.sizeBytes?.takeIf { c.audio == null && c.clip == null } ?: -1
+        // MP3'e ad ve kapak her zaman yazılır; diğer biçimlerde istenirse.
+        val x = s.extras; val song = c.audio == AudioFormat.MP3
+        val track = (c.source.track ?: title).takeIf { song || x.tags }; val artist = (c.source.artist ?: m.author).takeIf { song || x.tags }; val cover = (c.source.thumbnail ?: m.thumbnail).takeIf { song || x.cover }
         return DownloadEntity(
             url = c.quality?.directUrl?.takeIf { direct || c.source.transport == Transport.YTDLP } ?: c.source.url, pageUrl = m.pageUrl, title = title, fileName = name,
             folder = if (c.asMovie) Names.sanitize(m.title) else "", kind = kind, transport = if (direct) Transport.HTTP else Transport.YTDLP,
             thumbnail = c.source.thumbnail ?: m.thumbnail, platform = m.platform, quality = c.audio?.ext?.uppercase() ?: label, headers = headersToJson(c.source.headers),
-            options = if (direct) "{}" else YtOptions(selector(c), c.container, c.audio, c.subtitles.takeIf { c.audio == null }.orEmpty(), c.autoSubtitles, c.subtitleFormat, c.source.playlistItem,
+            options = if (direct) (if (track == null && cover == null || kind == MediaKind.AUDIO) "{}" else YtOptions(track = track, artist = artist, cover = cover).toJson()) else YtOptions(selector(c), c.container, c.audio, c.subtitles.takeIf { c.audio == null }.orEmpty(), c.autoSubtitles, c.subtitleFormat, c.source.playlistItem,
                 size,
-                (c.source.track ?: title).takeIf { c.audio != null }, (c.source.artist ?: m.author).takeIf { c.audio != null }, (c.source.thumbnail ?: m.thumbnail).takeIf { c.audio != null },
-                s.subtitle.code.takeIf { it.isNotEmpty() && c.wish && c.audio == null && c.subtitles.isEmpty() }, c.clip?.start, c.clip?.end).toJson(),
+                track, artist, cover,
+                s.subtitle.code.takeIf { it.isNotEmpty() && c.wish && c.audio == null && c.subtitles.isEmpty() }, c.clip?.start, c.clip?.end,
+                skip = if (x.sponsor && c.clip == null && sponsored(m.pageUrl)) x.parts.sorted().map { it.code } else emptyList(),
+                chapters = x.chapters && c.clip == null && (c.audio == null || c.audio == AudioFormat.M4A), embedSubtitles = x.subtitles && c.audio == null).toJson(),
             totalBytes = size
         )
     }
@@ -57,6 +66,18 @@ object Requests {
         val stem = d.fileName.substringBeforeLast('.'); val size = o.targetBytes?.let(Format::bytes)
         return DownloadEntity(url = d.fileUri!!, pageUrl = d.pageUrl, title = d.title, fileName = Names.sanitize(if (size == null) stem else "$stem ($size)"), folder = d.folder, kind = if (size == null) MediaKind.AUDIO else d.kind,
             transport = Transport.CONVERT, thumbnail = d.thumbnail, platform = d.platform, quality = size ?: "MP3", headers = d.headers, options = o.toJson())
+    }
+
+    /** Düzenleme ekranındaki seçimlerle [d] dosyasından yeni bir dosya üretme isteği. */
+    fun edit(d: DownloadEntity, o: EditOptions): DownloadEntity {
+        val stem = d.fileName.substringBeforeLast('.')
+        val name = when {
+            o.output == EditOutput.JPG -> "$stem (${Format.duration(o.pieces[0].start / 1000).replace(':', '.')})"
+            o.samePicture && o.sameSound && o.pieces[0].whole || o.output == EditOutput.GIF -> stem
+            else -> "$stem (düzenlendi)"
+        }
+        return DownloadEntity(url = o.pieces[0].uri, pageUrl = d.pageUrl, title = d.title, fileName = Names.sanitize(name), folder = d.folder, kind = if (o.output.video && d.kind == MediaKind.MOVIE) MediaKind.MOVIE else o.output.kind,
+            transport = Transport.CONVERT, thumbnail = d.thumbnail, platform = d.platform, quality = o.output.label, headers = d.headers, options = ConvertOptions(edit = o).toJson())
     }
 
     private fun selector(c: VideoChoice): String? {

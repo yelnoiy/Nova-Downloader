@@ -27,6 +27,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -41,8 +42,14 @@ import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
 
-/** [media] ve [error] boşsa bağlantı henüz okunmadı. [send] doluysa indirilmesi istendi; okununca kendiliğinden kuyruğa girer. */
-data class BulkItem(val url: String, val media: MediaAnalysis? = null, val error: String? = null, val reading: Boolean = false, val send: BulkQuality? = null)
+/**
+ * [media] ve [error] boşsa bağlantı henüz okunmadı. [send] doluysa indirilmesi istendi; okununca kendiliğinden kuyruğa girer.
+ * [here]: dosyalarının kaçı kayıt klasöründe zaten var. [check]: onlar yeniden inmesin, yalnızca haber verilsin.
+ */
+data class BulkItem(val url: String, val media: MediaAnalysis? = null, val error: String? = null, val reading: Boolean = false, val send: BulkQuality? = null, val here: Int = 0, val check: Boolean = false)
+
+/** Klasörde bulunduğu için inmeyen [count] dosya; [left] tanesi iniyor. */
+data class Skipped(val url: String, val name: String, val count: Int, val left: Int)
 
 /** Birden çok bağlantıyı birlikte okur ve hepsini tek seferde indirtir. İndirilmemiş bağlantılar uygulama kapansa da durur. */
 @Singleton
@@ -56,8 +63,11 @@ class BulkList @Inject constructor(private val session: AnalysisSession, private
     private val jobs = ConcurrentHashMap<String, Job>()
     private val _items = MutableStateFlow<List<BulkItem>>(emptyList())
     val items: StateFlow<List<BulkItem>> = _items
+    private val skipped = MutableStateFlow<List<Skipped>>(emptyList())
+    /** Klasörde olduğu için inmeyenler; bir kez okunur. */
+    fun takeSkipped(): List<Skipped> = skipped.getAndUpdate { emptyList() }
     private val loaded = scope.launch(Dispatchers.IO) {
-        val old = runCatching { JSONArray(file.readText()).let { a -> List(a.length()) { a.getJSONObject(it).let { o -> BulkItem(o.getString("u"), send = BulkQuality.entries.firstOrNull { q -> q.name == o.optString("q") }) } } } }.getOrDefault(emptyList())
+        val old = runCatching { JSONArray(file.readText()).let { a -> List(a.length()) { a.getJSONObject(it).let { o -> BulkItem(o.getString("u"), send = BulkQuality.entries.firstOrNull { q -> q.name == o.optString("q") }, check = o.optBoolean("c")) } } } }.getOrDefault(emptyList())
         _items.update { now -> (old + now).distinctBy { it.url }.take(LIMIT) }
     }
 
@@ -85,15 +95,15 @@ class BulkList @Inject constructor(private val session: AnalysisSession, private
 
     /** Hazır olanları hemen, okunmakta olanları okundukça kuyruğa koyar. */
     fun download(quality: BulkQuality): Job {
-        _items.update { l -> l.map { if (it.error == null) it.copy(send = quality) else it } }
+        _items.update { l -> l.map { if (it.error == null) it.copy(send = quality, check = false) else it } }
         wake()
         return scope.launch { save(); flush() }
     }
 
     /** Bağlantıları doğrudan indirilmek üzere kaydeder; listede yer yoksa false. Okuma [finish] ile sürer. */
-    suspend fun quick(urls: List<String>, quality: BulkQuality): Boolean {
+    suspend fun quick(urls: List<String>, quality: BulkQuality, check: Boolean = false): Boolean {
         loaded.join()
-        _items.update { now -> (now + urls.map { BulkItem(it) }).distinctBy { it.url }.take(LIMIT).map { if (it.url in urls) it.copy(send = quality, error = null) else it } }
+        _items.update { now -> (now + urls.map { BulkItem(it) }).distinctBy { it.url }.take(LIMIT).map { if (it.url in urls) it.copy(send = quality, error = null, check = check) else it } }
         save()
         return _items.value.map { it.url }.containsAll(urls)
     }
@@ -117,9 +127,10 @@ class BulkList @Inject constructor(private val session: AnalysisSession, private
         change(url) { it.copy(reading = true) }
         val job = scope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
             try {
-                val media = gate.withPermit { session.find(url).let { m -> pick(m, session.platforms.any { it.matches(url) && it.displayName == m.platform }) } }
-                val empty = if (count(media) == 0) "Burada indirilebilecek bir şey bulunamadı." else null
-                change(url) { it.copy(media = media.takeIf { empty == null }, error = empty, reading = false) }
+                val media = look(url)
+                val empty = if (count(media) == 0) EMPTY else null
+                val here = if (empty == null) manager.twins(entities(media, BulkQuality.BEST, settings.settings.first())).count { it != null } else 0
+                change(url) { it.copy(media = media.takeIf { empty == null }, error = empty, reading = false, here = here) }
                 flush()
             } catch (e: CancellationException) { throw e } catch (e: Exception) {
                 change(url) { it.copy(error = Errors.userMessage(Errors.from(e)), reading = false) }
@@ -128,6 +139,9 @@ class BulkList @Inject constructor(private val session: AnalysisSession, private
         jobs.put(url, job)?.cancel()
         job.start()
     }
+
+    /** Bağlantıyı listeye koymadan okur. */
+    suspend fun look(url: String): MediaAnalysis = gate.withPermit { session.find(url).let { m -> pick(m, session.platforms.any { it.matches(url) && it.displayName == m.platform }) } }
 
     /**
      * Tanınan sitede gönderinin tamamı alınır. Diğer sayfalarda videonun yanındaki resimler sayfa süsü,
@@ -153,25 +167,33 @@ class BulkList @Inject constructor(private val session: AnalysisSession, private
         val ready = _items.value.filter { it.media != null && it.send != null }
         if (ready.isEmpty()) return@withLock
         val s = settings.settings.first()
-        manager.enqueue(ready.flatMap { entities(it.media!!, it.send!!, s) })
+        manager.enqueue(ready.flatMap { i ->
+            val all = entities(i.media!!, i.send!!, s)
+            if (!i.check) return@flatMap all
+            val twins = manager.twins(all); val found = twins.filterNotNull()
+            if (found.isNotEmpty()) skipped.update { it + Skipped(i.url, found[0].name, found.size, all.size - found.size) }
+            all.filterIndexed { k, _ -> twins[k] == null }
+        })
         val gone = ready.map { it.url }.toSet()
         _items.update { l -> l.filter { it.url !in gone } }
         save()
     }
 
     private suspend fun save() = disk.withLock {
-        withContext(Dispatchers.IO) { runCatching { val t = File(file.path + ".yeni"); t.writeText(JSONArray(_items.value.map { JSONObject().put("u", it.url).put("q", it.send?.name) }).toString()); if (!t.renameTo(file)) { file.delete(); t.renameTo(file) } } }
+        withContext(Dispatchers.IO) { runCatching { val t = File(file.path + ".yeni"); t.writeText(JSONArray(_items.value.map { JSONObject().put("u", it.url).put("q", it.send?.name).put("c", it.check) }).toString()); if (!t.renameTo(file)) { file.delete(); t.renameTo(file) } } }
     }
 
     companion object {
         const val LIMIT = 100
+        const val EMPTY = "Burada indirilebilecek bir şey bulunamadı."
         private const val SMALL = 200
         private const val PER_PAGE = 200
 
         fun count(m: MediaAnalysis) = m.images.size + m.videos.size + if (m.file != null) 1 else 0
 
-        fun entities(m: MediaAnalysis, q: BulkQuality, s: NovaSettings): List<DownloadEntity> =
-            Requests.images(m, m.images.indices.toList(), s) + m.videos.map { v ->
+        /** [images] ve [videos]: gönderiden istenenlerin sırası. */
+        fun entities(m: MediaAnalysis, q: BulkQuality, s: NovaSettings, images: List<Int> = m.images.indices.toList(), videos: List<Int> = m.videos.indices.toList()): List<DownloadEntity> =
+            Requests.images(m, images, s) + videos.map { m.videos[it] }.map { v ->
                 Requests.video(m, (q == BulkQuality.AUDIO && v.hasAudioOnly || v.qualities.isEmpty()).let { sound -> VideoChoice(v, quality(v.qualities, if (q == BulkQuality.AUDIO) BulkQuality.BEST else q), audio = AudioFormat.MP3.takeIf { sound }, asMovie = !sound && m.kind == MediaKind.MOVIE) }, s)
             } + listOfNotNull(m.file?.let { Requests.file(m, it) })
 

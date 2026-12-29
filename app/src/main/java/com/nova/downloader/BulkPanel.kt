@@ -80,6 +80,8 @@ fun BulkPanel(items: List<BulkItem>, onAdd: suspend (List<String>) -> Int, onRem
             val total = contents(open.mapNotNull { it.media })
             PrimaryButton(if (open.isEmpty() && items.any { it.send != null }) "Bulundukça inecek" else if (total.isEmpty()) "Hepsini indir" else "İndir: $total", { onDownload(quality) }, Modifier.fillMaxWidth(), NovaIcons.Download, open.isNotEmpty(), hero = true)
             Column(Modifier.heightIn(max = 236.dp).verticalScroll(rememberScrollState())) { items.asReversed().forEach { key(it.url) { BulkRow(it, { onRemove(it.url) }, { onRetry(it.url) }) } } }
+            val old = items.filter { i -> i.send == null && i.media != null && i.here > 0 && i.here == BulkList.count(i.media) }
+            if (old.isNotEmpty()) Text("Klasörde olanları çıkar (${old.size})", Modifier.clip(ControlShape).clickable(role = Role.Button) { old.forEach { onRemove(it.url) } }.padding(horizontal = 12.dp, vertical = 14.dp), style = MaterialTheme.typography.titleSmall, color = nova.spark)
             if (items.size > 1) Text("Listeyi boşalt", Modifier.clip(ControlShape).clickable(role = Role.Button, onClick = onClear).padding(horizontal = 12.dp, vertical = 14.dp), style = MaterialTheme.typography.titleSmall, color = Cream)
         }
     }
@@ -97,7 +99,7 @@ private fun BulkRow(i: BulkItem, onRemove: () -> Unit, onRetry: () -> Unit) = Ro
     else Box(Modifier.size(46.dp).clip(ControlShape).background(Cream.copy(alpha = .13f)), Alignment.Center) { if (i.error == null) CircularProgressIndicator(Modifier.size(20.dp), Cream, 2.dp) else Icon(NovaIcons.Alert, null, Modifier.size(22.dp), Cream) }
     Column(Modifier.weight(1f)) {
         Text(m?.title ?: i.url.substringAfter("://").removePrefix("www."), style = MaterialTheme.typography.titleSmall, color = Cream, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Text(i.error ?: if (m != null) contents(listOf(m)) else if (i.send != null) "Bulununca inecek" else "Aranıyor", style = MaterialTheme.typography.bodySmall, color = Cream, maxLines = 3, overflow = TextOverflow.Ellipsis)
+        Text(i.error ?: if (m != null) contents(listOf(m)) + (if (i.here == 0) "" else if (i.here == BulkList.count(m)) " · klasöründe zaten var" else " · ${i.here} tanesi klasöründe var") else if (i.send != null) "Bulununca inecek" else "Aranıyor", style = MaterialTheme.typography.bodySmall, color = Cream, maxLines = 3, overflow = TextOverflow.Ellipsis)
     }
     if (i.error != null) IconBtn(NovaIcons.Refresh, "Yeniden dene", onRetry, tint = Cream)
     IconBtn(NovaIcons.Close, "Listeden çıkar", onRemove, tint = Cream)

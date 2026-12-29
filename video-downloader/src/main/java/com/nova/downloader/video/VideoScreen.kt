@@ -39,6 +39,7 @@ import com.nova.downloader.core.*
 import com.nova.downloader.engine.Clip
 import com.nova.downloader.engine.DownloadManager
 import com.nova.downloader.engine.Requests
+import com.nova.downloader.engine.Stored
 import com.nova.downloader.engine.VideoChoice
 import com.nova.downloader.ui.*
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -63,6 +64,11 @@ class VideoViewModel @Inject constructor(private val session: AnalysisSession, p
     val state = session.state(Section.VIDEO)
     val platforms = session.platforms.filter { it.section == Section.VIDEO }
     val language = settings.settings.map { it.subtitle }.stateIn(viewModelScope, SharingStarted.Eagerly, SubtitleLang.NONE)
+    val extras = settings.settings.map { it.extras }.stateIn(viewModelScope, SharingStarted.Eagerly, Extras())
+    /** Seçim hatırlanır; toplu ve hemen indirmede de geçerlidir. */
+    fun saveExtras(x: Extras) { viewModelScope.launch { settings.update { it.copy(extras = x) } } }
+    /** Bu seçimle inecek dosya kayıt klasöründe zaten varsa o dosya. */
+    suspend fun twin(m: MediaAnalysis, c: VideoChoice): Stored? = manager.twins(listOf(Requests.video(m, c, settings.settings.first()))).first()
     fun analyze(url: String) = session.submit(url, Section.VIDEO)
     fun images() = session.switchTo(Section.IMAGE)
     fun clear() = session.clear(Section.VIDEO)
@@ -73,16 +79,18 @@ class VideoViewModel @Inject constructor(private val session: AnalysisSession, p
 fun VideoRoute(onQueued: () -> Unit, onPreview: (MediaAnalysis, VideoSource) -> Unit, onLogin: (String) -> Unit, onBack: () -> Unit, onPlaylist: (String) -> Unit, vm: VideoViewModel = hiltViewModel()) {
     val state by vm.state.collectAsStateWithLifecycle()
     val language by vm.language.collectAsStateWithLifecycle()
-    VideoScreen(state, vm.platforms, { u -> Playlists.only(u)?.let(onPlaylist) ?: vm.analyze(u) }, { vm.clear(); onBack() }, { m, c -> vm.download(m, c, onQueued) }, onPreview, onLogin, vm::images, onPlaylist, language)
+    val extras by vm.extras.collectAsStateWithLifecycle()
+    VideoScreen(state, vm.platforms, { u -> Playlists.only(u)?.let(onPlaylist) ?: vm.analyze(u) }, { vm.clear(); onBack() }, { m, c -> vm.download(m, c, onQueued) }, onPreview, onLogin, vm::images, onPlaylist, language, extras, vm::saveExtras, vm::twin)
 }
 
 @Composable
 fun VideoScreen(
     state: AnalysisState, platforms: List<PlatformAdapter>, onAnalyze: (String) -> Unit, onClear: () -> Unit,
-    onDownload: (MediaAnalysis, VideoChoice) -> Unit, onPreview: (MediaAnalysis, VideoSource) -> Unit, onLogin: (String) -> Unit, onImages: () -> Unit = {}, onPlaylist: (String) -> Unit = {}, language: SubtitleLang = SubtitleLang.NONE
+    onDownload: (MediaAnalysis, VideoChoice) -> Unit, onPreview: (MediaAnalysis, VideoSource) -> Unit, onLogin: (String) -> Unit, onImages: () -> Unit = {}, onPlaylist: (String) -> Unit = {}, language: SubtitleLang = SubtitleLang.NONE,
+    extras: Extras = Extras(), onExtras: (Extras) -> Unit = {}, onTwin: suspend (MediaAnalysis, VideoChoice) -> Stored? = { _, _ -> null }
 ) {
     val media = (state as? AnalysisState.Ready)?.media
-    if (media != null) VideoResult(media, onClear, onDownload, onPreview, onImages, onPlaylist, language) else {
+    if (media != null) VideoResult(media, onClear, onDownload, onPreview, onImages, onPlaylist, language, extras, onExtras, onTwin) else {
         var url by rememberSaveable { mutableStateOf("") }
         val context = LocalContext.current
         val loading = state is AnalysisState.Loading
@@ -104,7 +112,8 @@ fun VideoScreen(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun VideoResult(media: MediaAnalysis, onClear: () -> Unit, onDownload: (MediaAnalysis, VideoChoice) -> Unit, onPreview: (MediaAnalysis, VideoSource) -> Unit, onImages: () -> Unit, onPlaylist: (String) -> Unit, language: SubtitleLang) {
+private fun VideoResult(media: MediaAnalysis, onClear: () -> Unit, onDownload: (MediaAnalysis, VideoChoice) -> Unit, onPreview: (MediaAnalysis, VideoSource) -> Unit, onImages: () -> Unit, onPlaylist: (String) -> Unit, language: SubtitleLang,
+    extras: Extras, onExtras: (Extras) -> Unit, onTwin: suspend (MediaAnalysis, VideoChoice) -> Stored?) {
     var sourceIndex by rememberSaveable(media.pageUrl) { mutableIntStateOf(0) }
     val source = media.videos[sourceIndex.coerceIn(media.videos.indices)]
     // Kaliteler okunurken yapılan seçim, liste gelince en yakın gerçek kaliteye taşınır.
@@ -121,16 +130,29 @@ private fun VideoResult(media: MediaAnalysis, onClear: () -> Unit, onDownload: (
     var from by rememberSaveable(media.pageUrl) { mutableStateOf("") }
     var to by rememberSaveable(media.pageUrl) { mutableStateOf("") }
     val clip = if (cut) Clip(seconds(from) ?: 0, seconds(to)) else null
-    val wrong = clip?.let { c -> when { c.start == 0L && c.end == null -> "Başlangıç ya da bitiş süresi yaz."; c.end != null && c.end!! <= c.start -> "Bitiş, başlangıçtan sonra olmalı."; media.durationSec != null && c.start >= media.durationSec!! -> "Video ${Format.duration(media.durationSec!!)} sürüyor."; else -> null } }
+    // Bazı siteler (örneğin Instagram) süreyi söylemez; önizleme açılınca oynatıcıdan öğrenilir.
+    val preview = remember(media.pageUrl, sourceIndex) { ClipPlayerState() }
+    var watching by remember(media.pageUrl, sourceIndex, media.pending) { mutableStateOf(false) }
+    val length = source.durationSec ?: media.durationSec?.takeIf { media.videos.size == 1 } ?: (preview.duration / 1000).takeIf { it > 0 }
+    val wrong = clip?.let { c -> when { c.start == 0L && c.end == null -> "Başlangıç ya da bitiş süresi yaz."; c.end != null && c.end!! <= c.start -> "Bitiş, başlangıçtan sonra olmalı."; length != null && c.start >= length -> "Video ${Format.duration(length)} sürüyor."; else -> null } }
     var subFormat by rememberSaveable { mutableStateOf(SubtitleFormat.SRT) }
     var movie by rememberSaveable(media.pageUrl) { mutableStateOf(media.kind == MediaKind.MOVIE) }
     val picked = source.qualities.getOrNull(quality)
     val converted = source.transport == Transport.YTDLP
+    val webm = container.takeIf { it != Container.WEBM || source.hasWebm } ?: Container.MP4
+    fun choice(): VideoChoice {
+        val auto = source.subtitles.any { it.automatic && it.lang in subs && source.subtitles.none { s -> !s.automatic && s.lang == it.lang } }
+        return VideoChoice(source, picked, webm, audio.takeIf { audioMode }, subs, auto, subFormat, movie && !audioMode, wish = preset == null, clip = clip)
+    }
+    var twin by remember(media.pageUrl) { mutableStateOf<Stored?>(null) }
+    // Çubuk sürüklenirken her adımda klasör okunmasın.
+    LaunchedEffect(media, sourceIndex, quality, audioMode, clip) { if (clip != null) kotlinx.coroutines.delay(300); twin = if (source.live || wrong != null) null else onTwin(media, choice()) }
 
     Box(Modifier.fillMaxSize()) {
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 96.dp + LocalBottomSpace.current), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             item { ScreenHeader("Kalite seç", onBack = onClear) }
             item { MediaCard(media, source) { onPreview(media, source) } }
+            twin?.let { t -> item { TwinNotice(t.name, Format.bytes(t.size)) } }
             if (media.pending) item {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     NovaProgress(null)
@@ -186,20 +208,34 @@ private fun VideoResult(media: MediaAnalysis, onClear: () -> Unit, onDownload: (
             }
             if (!source.live) item {
                 Column(Modifier.animateContentSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    SwitchRow("Yalnızca bir bölümünü indir", "Uzun videonun istediğin kısmını alırsın.", cut) { cut = it }
+                    SwitchRow("Yalnızca bir bölümünü indir", "Çubuğu sürükleyip istediğin kısmı seçersin.", cut) { cut = it }
                     if (cut) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) { TimeField("Başlangıç", from, "0:00", Modifier.weight(1f)) { from = it }; TimeField("Bitiş", to, media.durationSec?.let(Format::duration) ?: "Sonu", Modifier.weight(1f)) { to = it } }
-                        Text(wrong ?: "Yalnızca rakam yaz: 1230, 12:30 olur. Görüntü bozulmasın diye bölüm birkaç saniye erken başlayabilir.", style = MaterialTheme.typography.bodySmall, color = if (wrong != null) nova.warn else nova.muted)
+                        val url = source.previewUrl; val start = (seconds(from) ?: 0) * 1000; val end = seconds(to)?.times(1000)?.takeIf { it > start }
+                        if (url != null && watching) ClipPlayer(url, preview, Modifier.fillMaxWidth().height(230.dp), source.previewAudio, source.headers + source.previewHeaders, start, end, autoPlay = true)
+                        else if (url != null) GhostButton("Seçilen kısmı izle", { watching = true }, Modifier.fillMaxWidth(), NovaIcons.Play)
+                        else Text(if (media.pending) "Önizleme, kaliteler okununca açılır." else "Bu site önizleme vermiyor; süreleri elle seçebilirsin.", style = MaterialTheme.typography.bodySmall, color = nova.muted)
+                        if (length != null) {
+                            // Bitiş sona dayanınca alan boş kalır: sonuna kadar.
+                            ClipRange(length * 1000, start, end) { s, e -> from = digits(s / 1000); to = e?.let { digits(it / 1000) }.orEmpty() }
+                            Text("Seçilen süre: ${Format.duration(((end ?: (length * 1000)).coerceAtMost(length * 1000) - start).coerceAtLeast(0) / 1000)}", style = MaterialTheme.typography.bodySmall, color = nova.muted)
+                        } else if (url != null && !watching) Text("Çubuk, önizleme açılıp süre öğrenilince görünür.", style = MaterialTheme.typography.bodySmall, color = nova.muted)
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) { TimeField("Başlangıç", from, "0:00", Modifier.weight(1f)) { from = it }; TimeField("Bitiş", to, length?.let(Format::duration) ?: "Sonu", Modifier.weight(1f)) { to = it } }
+                        Text(wrong ?: "Süreyi elle de yazabilirsin: 1230, 12:30 olur. Görüntü bozulmasın diye bölüm birkaç saniye erken başlayabilir.", style = MaterialTheme.typography.bodySmall, color = if (wrong != null) nova.warn else nova.muted)
                     }
                 }
             }
+            if (!source.live && Requests.sponsored(media.pageUrl)) item { SponsorCard(extras, blocked = if (cut) "Videonun bir bölümünü indirirken kesilmez." else null, onChange = onExtras) }
+            // Doğrudan inen dosyaya yalnızca kapak ve ad eklenir; onun bölümü ve altyazısı bilinmez.
+            if (!source.live) {
+                if (!audioMode) item { EmbedCard(extras, cover = webm != Container.WEBM, chapters = converted && !cut, subtitles = converted, onChange = onExtras) }
+                else if (audio == AudioFormat.M4A || audio == AudioFormat.FLAC) item { EmbedCard(extras, chapters = audio == AudioFormat.M4A && converted && !cut, subtitles = false, onChange = onExtras) }
+                else if (audio == AudioFormat.MP3) item { Text("MP3'ün içine kapak, parça ve sanatçı adı her zaman yazılır.", style = MaterialTheme.typography.bodySmall, color = nova.muted) }
+            }
         }
-        val webm = container.takeIf { it != Container.WEBM || source.hasWebm } ?: Container.MP4
         Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().bottomFade().padding(bottom = LocalBottomSpace.current).padding(horizontal = 16.dp, vertical = 10.dp)) {
             val size = picked?.sizeBytes?.takeIf { !audioMode && clip == null }?.let { " · ${if (picked.sizeIsEstimate) "≈" else ""}${Format.bytes(it)}" }.orEmpty()
-            PrimaryButton(if (clip != null) "Bölümü indir" else if (audioMode) "${audio.name} olarak indir" else if (picked?.upTo == true) "İndir · ${picked.label}" else "${picked?.label ?: ""} indir$size".trim(), {
-                val auto = source.subtitles.any { it.automatic && it.lang in subs && source.subtitles.none { s -> !s.automatic && s.lang == it.lang } }
-                onDownload(media, VideoChoice(source, picked, webm, audio.takeIf { audioMode }, subs, auto, subFormat, movie && !audioMode, wish = preset == null, clip = clip))
+            PrimaryButton(if (twin != null) "Yine de indir" else if (clip != null) "Bölümü indir" else if (audioMode) "${audio.name} olarak indir" else if (picked?.upTo == true) "İndir · ${picked.label}" else "${picked?.label ?: ""} indir$size".trim(), {
+                onDownload(media, choice())
             }, Modifier.fillMaxWidth(), NovaIcons.Download, enabled = !source.live && wrong == null)
         }
     }
@@ -207,6 +243,8 @@ private fun VideoResult(media: MediaAnalysis, onClear: () -> Unit, onDownload: (
 
 /** "1230" → 750 saniye. */
 internal fun seconds(digits: String): Long? = digits.toLongOrNull()?.let { it / 10_000 * 3600 + it / 100 % 100 * 60 + it % 100 }
+/** 750 saniye → "1230"; alan sıfırı boş gösterir. */
+internal fun digits(sec: Long): String = (sec / 3600 * 10_000 + sec / 60 % 60 * 100 + sec % 60).let { if (it == 0L) "" else "$it" }
 private fun clock(digits: String) = digits.toLongOrNull()?.toString().orEmpty().let { d -> if (d.isEmpty()) "" else d.padStart(3, '0').let { if (it.length > 4) "${it.dropLast(4)}:${it.takeLast(4).take(2)}:${it.takeLast(2)}" else "${it.dropLast(2)}:${it.takeLast(2)}" } }
 
 /** Rakamlar yazıldıkça süreye dönüşür; rakam klavyesinde iki nokta aranmaz. */

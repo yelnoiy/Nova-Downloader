@@ -168,6 +168,15 @@ class Notices @Inject constructor(@ApplicationContext private val context: Conte
     fun unread(url: String, message: String) = post(200_000 + (url.hashCode() and 0xffff), NotificationCompat.Builder(context, RESULT).setSmallIcon(R.drawable.ic_nova_notice)
         .setContentTitle("İndirilemedi: ${com.nova.downloader.core.Urls.host(url)}").setContentText(message).setStyle(NotificationCompat.BigTextStyle().bigText(message)).setAutoCancel(true).setContentIntent(open(false)).build())
 
+    /** Bağlantının dosyaları kayıt klasöründe zaten var; [left] tanesi eksik olduğu için iniyor. */
+    fun twin(url: String, name: String, count: Int, left: Int) {
+        val again = Intent(Intent.ACTION_SEND).setClassName(context, "com.nova.downloader.QuickDownloadActivity").putExtra(Intent.EXTRA_TEXT, url).putExtra(EXTRA_AGAIN, true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        val text = when { left > 0 -> "$count dosya klasöründe zaten vardı, kalan $left tanesi iniyor."; count > 1 -> "$count dosyanın hepsi klasöründe. Yeniden indirilmedi."; else -> "$name klasöründe duruyor. Yeniden indirilmedi." }
+        post(twinId(url), NotificationCompat.Builder(context, RESULT).setSmallIcon(R.drawable.ic_nova_notice).setContentTitle("Bunu zaten indirdin").setContentText(text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text)).setAutoCancel(true).setContentIntent(open())
+            .addAction(0, "Yine de indir", PendingIntent.getActivity(context, twinId(url), again, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)).build())
+    }
+
     fun update(version: String) = post(2, NotificationCompat.Builder(context, RESULT).setSmallIcon(R.drawable.ic_nova_notice).setContentTitle("${com.nova.downloader.core.Brand.NAME} $version hazır")
         .setContentText("Güncellemek için uygulamayı aç.").setAutoCancel(true).setContentIntent(open(false)).build())
 
@@ -189,6 +198,8 @@ class Notices @Inject constructor(@ApplicationContext private val context: Conte
 
     companion object {
         const val EXTRA_DOWNLOADS = "nova.indirmeler"
+        const val EXTRA_AGAIN = "nova.yine"
+        fun twinId(url: String) = 300_000 + (url.hashCode() and 0xffff)
         private const val ACTIVE = "aktif"
         private const val RESULT = "sonuc"
         private const val ACTIVE_ID = 1

@@ -203,16 +203,25 @@ data class YtOptions(
     /** Ayardaki altyazı dili: varsa iner, yoksa indirme etkilenmez. */
     val wish: String? = null,
     /** Yalnızca bu saniyeler arası iner. */
-    val start: Long? = null, val end: Long? = null
+    val start: Long? = null, val end: Long? = null,
+    /** Videodan kesilecek SponsorBlock türleri. */
+    val skip: List<String> = emptyList(),
+    /** Videonun bölüm başlıkları dosyaya yazılır. */
+    val chapters: Boolean = false,
+    /** İnen altyazılar ayrı dosya yerine videonun içine konur. */
+    val embedSubtitles: Boolean = false
 ) {
     val clipped get() = start != null || end != null
+    /** Dosya indikten sonra içine bir şey konacak. */
+    val decorated get() = track != null || cover != null || embedSubtitles
 
     fun toJson(): String = JSONObject()
         .put("selector", selector ?: JSONObject.NULL).put("container", container.name).put("audio", audio?.name ?: JSONObject.NULL)
         .put("subs", JSONArray(subtitles)).put("autoSubs", autoSubtitles).put("subFormat", subtitleFormat.name)
         .put("item", playlistItem ?: JSONObject.NULL).put("size", sizeHint)
         .putOpt("track", track).putOpt("artist", artist).putOpt("cover", cover)
-        .putOpt("wish", wish).putOpt("start", start).putOpt("end", end).toString()
+        .putOpt("wish", wish).putOpt("start", start).putOpt("end", end)
+        .putOpt("skip", skip.takeIf { it.isNotEmpty() }?.let { JSONArray(it) }).putOpt("chapters", true.takeIf { chapters }).putOpt("embedSubs", true.takeIf { embedSubtitles }).toString()
 
     companion object {
         fun fromJson(s: String): YtOptions = JSONObject(s).let { o ->
@@ -226,7 +235,8 @@ data class YtOptions(
                 playlistItem = if (o.isNull("item")) null else o.getInt("item"),
                 sizeHint = o.optLong("size", -1),
                 track = o.optString("track").ifEmpty { null }, artist = o.optString("artist").ifEmpty { null }, cover = o.optString("cover").ifEmpty { null },
-                wish = o.optString("wish").ifEmpty { null }, start = o.optLong("start", -1).takeIf { it >= 0 }, end = o.optLong("end", -1).takeIf { it >= 0 }
+                wish = o.optString("wish").ifEmpty { null }, start = o.optLong("start", -1).takeIf { it >= 0 }, end = o.optLong("end", -1).takeIf { it >= 0 },
+                skip = o.optJSONArray("skip")?.let { a -> List(a.length()) { a.getString(it) } }.orEmpty(), chapters = o.optBoolean("chapters"), embedSubtitles = o.optBoolean("embedSubs")
             )
         }
     }
@@ -244,7 +254,7 @@ class YtProgress(private val sizeHint: Long) {
     fun accept(line: String): Boolean {
         val t = line.trim()
         if (!t.startsWith(PREFIX)) {
-            if (t.startsWith("[Merger]") || t.startsWith("[ExtractAudio]") || t.startsWith("[VideoRemuxer]")) { processing = true; return true }
+            if (t.startsWith("[Merger]") || t.startsWith("[ExtractAudio]") || t.startsWith("[VideoRemuxer]") || t.startsWith("[ModifyChapters]")) { processing = true; return true }
             return false
         }
         val p = t.removePrefix(PREFIX).split('|')
@@ -269,13 +279,17 @@ class YtProgress(private val sizeHint: Long) {
 class YtDlpTask @Inject constructor(private val yt: YtDlp, private val cookies: CookieFile, private val infos: InfoCache) {
     suspend fun download(
         url: String, headers: Map<String, String>, opt: YtOptions, dir: File,
-        connections: Int, retries: Int, speedLimit: Long, onProgress: (Long, Long, Boolean) -> Unit
+        connections: Int, retries: Int, speedLimit: Long, onNote: (String) -> Unit = {}, onProgress: (Long, Long, Boolean) -> Unit
     ): List<File> {
         dir.mkdirs()
+        // Sponsor listesine ulaşılamazsa ya da kesme başarısız olursa video bunlarsız iner.
+        var now = opt; var cut = false
+        fun trimming(e: NovaException) = (now.skip.isNotEmpty() || now.chapters) && e.kind != ErrorKind.STORAGE_FULL && TRIM.any { e.detail.orEmpty().contains(it, true) }
         suspend fun attempt(info: File?) {
             val progress = YtProgress(opt.sizeHint)
             cookies.use(url) { cookieFile ->
-                yt.run(url, args(headers, opt, dir, connections, retries, speedLimit, cookieFile, info)) { line ->
+                yt.run(url, args(headers, now, dir, connections, retries, speedLimit, cookieFile, info)) { line ->
+                    if (line.trim().startsWith("[ModifyChapters] Removing chapters")) cut = true
                     if (progress.accept(line)) onProgress(progress.done, progress.total, progress.processing)
                 }
             }
@@ -286,7 +300,7 @@ class YtDlpTask @Inject constructor(private val yt: YtDlp, private val cookies: 
             val info = infos.find(url, opt.playlistItem)
             try { attempt(info) } catch (e: NovaException) {
                 // Analizden kalan adreslerin süresi dolmuş olabilir; bu kez site baştan okunur.
-                if (info == null || e.kind in setOf(ErrorKind.STORAGE_FULL, ErrorKind.DRM)) throw e
+                if (info == null || e.kind in setOf(ErrorKind.STORAGE_FULL, ErrorKind.DRM) || trimming(e)) throw e
                 info.delete()
                 attempt(null)
             }
@@ -294,28 +308,46 @@ class YtDlpTask @Inject constructor(private val yt: YtDlp, private val cookies: 
         // Bölümü FFmpeg alır ve o, yt-dlp gibi kendisi yeniden denemez; site ara sıra tek bir isteği geri çevirir.
         var left = if (opt.clipped) 2 else 0
         while (true) try { whole(); break } catch (e: NovaException) {
+            if (trimming(e)) {
+                now = now.copy(skip = emptyList(), chapters = false)
+                // Kesilmeye başlanmış dosya yarım olabilir; el değmemişse yeniden indirilmez.
+                dir.listFiles().orEmpty().filter { it.isFile && (cut || ".temp." in it.name || ".uncut." in it.name) }.forEach { it.delete() }
+                cut = false
+                continue
+            }
             if (left-- == 0 || "ffmpeg exited" !in e.detail.orEmpty()) throw e
             dir.listFiles().orEmpty().filter { it.isFile }.forEach { it.delete() }
             delay(2000)
         }
         val files = dir.listFiles().orEmpty().filter { it.isFile && it.length() > 0 && FileTypes.extOf(it.name).let { e -> e !in setOf("part", "ytdl", "temp", "") } }
-        val media = files.filter { FileTypes.extOf(it.name) in FileTypes.video + FileTypes.audio }.maxByOrNull { it.length() }
+        // Kesme sırasında durdurulmuş işten kalan ara dosyalar sonuç sayılmaz.
+        val media = files.filter { FileTypes.extOf(it.name) in FileTypes.video + FileTypes.audio && ".uncut." !in it.name && ".temp." !in it.name }.maxByOrNull { it.length() }
             ?: throw NovaException(ErrorKind.UNSUPPORTED, "İndirme bitti ama medya dosyası oluşmadı.")
-        return listOf(media) + subtitles(url, headers, opt, dir, infos.find(url, opt.playlistItem) ?: File(dir, INFO).takeIf { it.isFile })
+        if (now.skip != opt.skip) onNote("Sponsor bölümleri çıkarılamadı")
+        return listOf(media) + subtitles(url, headers, opt, dir, infos.find(url, opt.playlistItem) ?: File(dir, INFO).takeIf { it.isFile }, cut)
     }
 
     /** Altyazı videodan sonra ayrıca istenir: site altyazıyı vermezse inmiş video boşa gitmez. */
-    private suspend fun subtitles(url: String, headers: Map<String, String>, opt: YtOptions, dir: File, info: File?): List<File> {
+    private suspend fun subtitles(url: String, headers: Map<String, String>, opt: YtOptions, dir: File, info: File?, cut: Boolean): List<File> {
         if (!opt.wantsSubtitles) return emptyList()
         fun found() = dir.listFiles().orEmpty().filter { it.length() > 0 && FileTypes.extOf(it.name) in setOf("srt", "vtt") }.sortedBy { it.name.length }
         try { cookies.use(url) { yt.run(url, subtitleArgs(headers, opt, dir, it, info)) } } catch (e: NovaException) { /* Bulunan altyazılar yine de kullanılır. */ }
         val files = if (opt.subtitles.isEmpty()) found().take(1) else found()
         if (opt.clipped) files.forEach { f -> runCatching { Subtitles.clip(f, opt.start ?: 0, opt.end) }.onFailure { f.delete() } }
+        if (cut) files.forEach { f -> runCatching { f.writeText(Subtitles.cut(f.readText(), removed(File(dir, INFO).readText(), opt.skip))) }.onFailure { f.delete() } }
         return files.filter { it.exists() }
     }
 
     companion object {
         private const val INFO = "media.info.json"
+        /** yt-dlp'nin bölüm kesen ve yazan adımlarının hata sözleri. */
+        private val TRIM = listOf("SponsorBlock", "Postprocessing", "cut video", "video duration")
+
+        /** Ön bilgi dosyasındaki, videodan çıkarılmış aralıklar (milisaniye). */
+        fun removed(info: String, skip: List<String>): List<Pair<Long, Long>> = JSONObject(info).optJSONArray("sponsorblock_chapters")?.let { a ->
+            List(a.length()) { a.getJSONObject(it) }.filter { it.optString("category") in skip }.map { (it.getDouble("start_time") * 1000).toLong() to (it.getDouble("end_time") * 1000).toLong() }
+        }.orEmpty()
+
         private val YtOptions.wantsSubtitles get() = audio == null && (subtitles.isNotEmpty() || wish != null)
 
         fun subtitleArgs(headers: Map<String, String>, opt: YtOptions, dir: File, cookieFile: File?, info: File?): List<Pair<String, String?>> = buildList {
@@ -345,9 +377,11 @@ class YtDlpTask @Inject constructor(private val yt: YtDlp, private val cookies: 
             headers.forEach { (k, v) -> add("--add-headers" to "$k:$v") }
             cookieFile?.let { add("--cookies" to it.path) }
             info?.let { add("--load-info-json" to it.path) }
-            // Altyazı için site ikinci kez okunmasın.
-            if (info == null && opt.wantsSubtitles) add("--write-info-json" to null)
+            // Altyazı için site ikinci kez okunmasın; sponsor kesilecekse hangi aralıkların çıktığı da buradan okunur.
+            if (opt.wantsSubtitles && (info == null || opt.skip.isNotEmpty())) add("--write-info-json" to null)
             if (opt.clipped) add("--download-sections" to "*${opt.start ?: 0}-${opt.end ?: "inf"}")
+            if (opt.skip.isNotEmpty()) add("--sponsorblock-remove" to opt.skip.joinToString(","))
+            if (opt.chapters) add("--embed-chapters" to null)
             if (opt.audio != null) {
                 add("-f" to "ba/b"); add("-x" to null); add("--audio-format" to opt.audio.ext); add("--audio-quality" to "0")
             } else {

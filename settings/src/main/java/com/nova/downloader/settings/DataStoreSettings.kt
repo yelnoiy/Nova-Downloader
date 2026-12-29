@@ -10,13 +10,16 @@ import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.nova.downloader.core.Accent
 import com.nova.downloader.core.BulkQuality
+import com.nova.downloader.core.Extras
 import com.nova.downloader.core.NetworkPolicy
 import com.nova.downloader.core.NovaSettings
 import com.nova.downloader.core.SearchEngine
 import com.nova.downloader.core.SettingsRepository
+import com.nova.downloader.core.SponsorPart
 import com.nova.downloader.core.SubtitleLang
 import com.nova.downloader.core.ThemeMode
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -40,6 +43,9 @@ class DataStoreSettings @Inject constructor(@ApplicationContext private val cont
         val imageFolder = stringPreferencesKey("imageFolderUri"); val imageFolderL = stringPreferencesKey("imageFolderLabel"); val search = stringPreferencesKey("searchEngine")
         val quick = stringPreferencesKey("quickQuality"); val glass = booleanPreferencesKey("glass")
         val subtitle = stringPreferencesKey("subtitle"); val accent = stringPreferencesKey("accent")
+        val pick = booleanPreferencesKey("pickPhotos"); val twin = booleanPreferencesKey("warnTwin")
+        val sponsor = booleanPreferencesKey("sponsor"); val parts = stringSetPreferencesKey("sponsorParts"); val cover = booleanPreferencesKey("embedCover")
+        val tags = booleanPreferencesKey("embedTags"); val chapters = booleanPreferencesKey("embedChapters"); val subs = booleanPreferencesKey("embedSubtitles")
     }
 
     override val settings: Flow<NovaSettings> = context.store.data.map(::read).distinctUntilChanged()
@@ -52,7 +58,8 @@ class DataStoreSettings @Inject constructor(@ApplicationContext private val cont
             p[K.videoT] = s.videoTemplate; p[K.imageT] = s.imageTemplate; p[K.folder] = s.folderUri; p[K.folderL] = s.folderLabel
             p[K.sessions] = s.useSessions; p[K.clip] = s.clipboardWatch; p[K.update] = s.autoUpdate; p[K.skipped] = s.skippedVersion; p[K.history] = s.keepHistory
             p[K.imageFolder] = s.imageFolderUri; p[K.imageFolderL] = s.imageFolderLabel; p[K.search] = s.search.name; p[K.quick] = s.quickQuality.name; p[K.glass] = s.glass
-            p[K.subtitle] = s.subtitle.name; p[K.accent] = s.accent.name
+            p[K.subtitle] = s.subtitle.name; p[K.accent] = s.accent.name; p[K.pick] = s.pickPhotos; p[K.twin] = s.warnTwin
+            s.extras.let { e -> p[K.sponsor] = e.sponsor; p[K.parts] = e.parts.map { it.name }.toSet(); p[K.cover] = e.cover; p[K.tags] = e.tags; p[K.chapters] = e.chapters; p[K.subs] = e.subtitles }
         }
     }
 
@@ -65,7 +72,10 @@ class DataStoreSettings @Inject constructor(@ApplicationContext private val cont
             p[K.clip] ?: d.clipboardWatch, p[K.update] ?: d.autoUpdate, p[K.skipped] ?: d.skippedVersion, p[K.history] ?: d.keepHistory,
             p[K.imageFolder] ?: d.imageFolderUri, p[K.imageFolderL] ?: d.imageFolderLabel, SearchEngine.entries.firstOrNull { it.name == p[K.search] } ?: d.search,
             BulkQuality.entries.firstOrNull { it.name == p[K.quick] } ?: d.quickQuality, p[K.glass] ?: d.glass,
-            SubtitleLang.entries.firstOrNull { it.name == p[K.subtitle] } ?: d.subtitle, Accent.entries.firstOrNull { it.name == p[K.accent] } ?: d.accent
+            SubtitleLang.entries.firstOrNull { it.name == p[K.subtitle] } ?: d.subtitle, Accent.entries.firstOrNull { it.name == p[K.accent] } ?: d.accent, p[K.pick] ?: d.pickPhotos,
+            d.extras.let { e ->
+                Extras(p[K.sponsor] ?: e.sponsor, p[K.parts]?.let { names -> SponsorPart.entries.filter { it.name in names }.toSet() } ?: e.parts, p[K.cover] ?: e.cover, p[K.tags] ?: e.tags, p[K.chapters] ?: e.chapters, p[K.subs] ?: e.subtitles)
+            }, p[K.twin] ?: d.warnTwin
         )
     }
 }

@@ -145,8 +145,18 @@ fun SettingsScreen(
             }
         }
         item {
+            Group("Videoya eklenenler", NovaIcons.Skip, nova.video) {
+                Text("Buradaki seçimler video ekranında da değişir; toplu ve hemen indirmede de geçerlidir.", style = MaterialTheme.typography.bodyMedium, color = nova.muted)
+                SponsorCard(s.extras) { v -> set { it.copy(extras = v) } }
+                Text("Yalnızca YouTube videolarında çalışır.", style = MaterialTheme.typography.bodySmall, color = nova.muted)
+                EmbedCard(s.extras) { v -> set { it.copy(extras = v) } }
+                Text("MP3'ün içine kapak, parça ve sanatçı adı her zaman yazılır.", style = MaterialTheme.typography.bodySmall, color = nova.muted)
+            }
+        }
+        item {
             Group("Kısayollar", NovaIcons.Paste, nova.audio) {
                 Text("Bağlantıyı kopyala, düğmeye bas: Zembil açılmadan, yukarıda seçtiğin kaliteyle iner.", style = MaterialTheme.typography.bodyMedium, color = nova.muted)
+                SwitchRow("Fotoğrafları seçerek indir", "Bağlantıda birden fazla fotoğraf varsa küçük bir pencere açılır; istediklerini seçip onaylarsın. Tek fotoğraf ve video sormadan iner.", s.pickPhotos) { v -> set { it.copy(pickPhotos = v) } }
                 GhostButton("Bildirim paneline ekle", onTile, Modifier.fillMaxWidth(), NovaIcons.Download)
                 Text("Kendiliğinden eklenmezse: denetim merkezini aç, düzenle simgesine bas. Uygulama geçişleri bölümünde Zembil ile indir'in artısına dokun.", style = MaterialTheme.typography.bodySmall, color = nova.muted)
                 GhostButton("Ana ekrana widget ekle", onWidget, Modifier.fillMaxWidth(), NovaIcons.Home)
@@ -166,6 +176,7 @@ fun SettingsScreen(
                     if (s.imageFolderUri.isNotEmpty()) GhostButton("Kaldır", { set { it.copy(imageFolderUri = "", imageFolderLabel = "") } })
                 }
                 Text("Seçtiğin klasöre dosyalar doğrudan konur, içinde alt klasör açılmaz.", style = MaterialTheme.typography.bodySmall, color = nova.muted)
+                SwitchRow("Klasörde varsa haber ver", "İndirmeden önce seçtiğin klasöre bakılır, geçmişe değil. Dosyayı sildiysen ya da adını değiştirdiysen uyarı çıkmaz.", s.warnTwin) { v -> set { it.copy(warnTwin = v) } }
                 Template("Video adı", s.videoTemplate) { v -> set { it.copy(videoTemplate = v) } }
                 Template("Görsel adı", s.imageTemplate) { v -> set { it.copy(imageTemplate = v) } }
                 Text("Kullanılabilenler: ${Names.placeholders.joinToString(" ")}", style = MaterialTheme.typography.bodySmall, color = nova.muted)

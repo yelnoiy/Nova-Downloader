@@ -60,7 +60,12 @@ data class VideoSource(
     /** Müzik dosyasına yazılacak parça ve sanatçı adı; bilinmiyorsa sayfanın başlığı ve yazarı kullanılır. */
     val track: String? = null,
     val artist: String? = null,
-    val thumbnail: String? = null
+    val thumbnail: String? = null,
+    /** Önizlemenin sesi ayrı dosyadaysa onun adresi. */
+    val previewAudio: String? = null,
+    /** Yalnızca önizlemeyi oynatırken gereken başlıklar. */
+    val previewHeaders: Map<String, String> = emptyMap(),
+    val durationSec: Long? = null
 )
 
 data class ImageItem(

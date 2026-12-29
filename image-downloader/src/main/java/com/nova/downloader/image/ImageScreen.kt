@@ -77,6 +77,8 @@ class ImageViewModel @Inject constructor(private val session: AnalysisSession, p
     }
 
     fun analyze(url: String) = session.submit(url, Section.IMAGE)
+    /** Kayıt klasöründe zaten duran görsellerin sırası. */
+    suspend fun twins(m: MediaAnalysis): Set<Int> = manager.twins(Requests.images(m, m.images.indices.toList(), settings.settings.first())).let { t -> t.indices.filter { t[it] != null }.toSet() }
     fun videos() = session.switchTo(Section.VIDEO)
     fun clear() = session.clear(Section.IMAGE)
     fun download(m: MediaAnalysis, picked: List<Int>, zip: Boolean, done: () -> Unit) = viewModelScope.launch {
@@ -99,15 +101,15 @@ fun Gallery.with(i: Int, item: ImageItem): Gallery {
 fun ImageRoute(onQueued: () -> Unit, onView: (MediaAnalysis, Int) -> Unit, onLogin: (String) -> Unit, onBack: () -> Unit, vm: ImageViewModel = hiltViewModel()) {
     val state by vm.state.collectAsStateWithLifecycle()
     val gallery by vm.gallery.collectAsStateWithLifecycle()
-    ImageScreen(state, gallery, vm.platforms, vm::analyze, { vm.clear(); onBack() }, { m, p, z -> vm.download(m, p, z, onQueued) }, onView, onLogin, vm::videos)
+    ImageScreen(state, gallery, vm.platforms, vm::analyze, { vm.clear(); onBack() }, { m, p, z -> vm.download(m, p, z, onQueued) }, onView, onLogin, vm::videos, vm::twins)
 }
 
 @Composable
 fun ImageScreen(
     state: AnalysisState, gallery: Gallery?, platforms: List<PlatformAdapter>, onAnalyze: (String) -> Unit, onClear: () -> Unit,
-    onDownload: (MediaAnalysis, List<Int>, Boolean) -> Unit, onView: (MediaAnalysis, Int) -> Unit, onLogin: (String) -> Unit, onVideos: () -> Unit = {}
+    onDownload: (MediaAnalysis, List<Int>, Boolean) -> Unit, onView: (MediaAnalysis, Int) -> Unit, onLogin: (String) -> Unit, onVideos: () -> Unit = {}, onTwins: suspend (MediaAnalysis) -> Set<Int> = { emptySet() }
 ) {
-    if (gallery != null && state is AnalysisState.Ready) return GalleryView(gallery, onClear, onDownload, onView, onVideos)
+    if (gallery != null && state is AnalysisState.Ready) return GalleryView(gallery, onClear, onDownload, onView, onVideos, onTwins)
     var url by rememberSaveable { mutableStateOf("") }
     val context = LocalContext.current
     val loading = state is AnalysisState.Loading
@@ -146,10 +148,14 @@ private fun LoginRow(site: String, why: String, onLogin: () -> Unit) {
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun GalleryView(g: Gallery, onClear: () -> Unit, onDownload: (MediaAnalysis, List<Int>, Boolean) -> Unit, onView: (MediaAnalysis, Int) -> Unit, onVideos: () -> Unit) {
+private fun GalleryView(g: Gallery, onClear: () -> Unit, onDownload: (MediaAnalysis, List<Int>, Boolean) -> Unit, onView: (MediaAnalysis, Int) -> Unit, onVideos: () -> Unit, onTwins: suspend (MediaAnalysis) -> Set<Int>) {
     val m = g.media
     var picked by rememberSaveable(m.pageUrl) { mutableStateOf(if (m.platform in setOf("Pixiv", "Instagram") || m.images.size == 1) m.images.indices.toList() else emptyList()) }
     var hideSmall by rememberSaveable(m.pageUrl) { mutableStateOf(true) }
+    var here by remember(m.pageUrl) { mutableStateOf(emptySet<Int>()) }
+    var looked by rememberSaveable(m.pageUrl) { mutableStateOf(false) }
+    // Klasörde olanlar bir kez seçimden çıkarılır; kullanıcı yeniden seçerse karışılmaz. Hepsi varsa seçim bırakılır, yalnızca haber verilir.
+    LaunchedEffect(m.pageUrl) { here = onTwins(m); if (!looked && here.isNotEmpty() && here.size < m.images.size) picked = picked - here; looked = true }
     val shown = remember(g, hideSmall) {
         m.images.indices.filter { i -> i !in g.duplicates && !(hideSmall && m.images[i].let { (it.width ?: 999) < 200 || (it.height ?: 999) < 200 }) }
     }
@@ -164,6 +170,7 @@ private fun GalleryView(g: Gallery, onClear: () -> Unit, onDownload: (MediaAnaly
                         val hidden = g.duplicates.size.takeIf { it > 0 }?.let { "$it yinelenen gizlendi" }
                         Text(listOfNotNull(m.platform, m.author, "${shown.size} görsel", hidden).joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = nova.muted)
                     }
+                    if (here.isNotEmpty()) Notice(if (here.size == m.images.size) (if (here.size == 1) "Bu görsel klasöründe zaten var. İndirirsen ikinci bir kopya olur." else "Bu görsellerin hepsi klasöründe zaten var. İndirirsen ikinci kopyaları olur.") else "${here.size} görsel klasöründe zaten var. Onları seçmeden bıraktım.", color = nova.warn, icon = NovaIcons.Folder)
                     if (m.videos.isNotEmpty()) GhostButton("${m.videos.size} videoyu göster", onVideos, Modifier.fillMaxWidth(), NovaIcons.Video)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         val all = shown.isNotEmpty() && chosen.size == shown.size
@@ -186,6 +193,7 @@ private fun GalleryView(g: Gallery, onClear: () -> Unit, onDownload: (MediaAnaly
                         val info = listOfNotNull(item.width?.let { w -> item.height?.let { "$w×$it" } }, item.sizeBytes?.let(Format::bytes))
                         if (info.isNotEmpty()) Text(info.joinToString(" · "), Modifier.clip(CircleShape).background(Color.Black.copy(alpha = .68f)).padding(horizontal = 9.dp, vertical = 3.dp), style = MaterialTheme.typography.labelSmall, color = Color.White)
                     }
+                    if (i in here) Text("Klasörde var", Modifier.align(Alignment.TopStart).padding(7.dp).clip(CircleShape).background(nova.warn).padding(horizontal = 9.dp, vertical = 3.dp), style = MaterialTheme.typography.labelSmall, color = Ink)
                     androidx.compose.animation.AnimatedVisibility(on, Modifier.align(Alignment.TopEnd).padding(7.dp), enter = fadeIn(), exit = fadeOut()) {
                         Box(Modifier.size(30.dp).clip(CircleShape).background(nova.accent), Alignment.Center) { Icon(NovaIcons.Check, null, Modifier.size(18.dp), nova.onAccent) }
                     }

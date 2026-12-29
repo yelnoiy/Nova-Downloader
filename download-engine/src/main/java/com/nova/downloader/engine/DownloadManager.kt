@@ -111,6 +111,20 @@ class DownloadManager @Inject constructor(
         if (t == null || id !in t.pending) t else change(t.copy(pending = t.pending - id)).takeIf { it.total > 0 }
     }
 
+    /**
+     * İstenen dosyalardan hangilerinin kaydedilecekleri klasörde zaten durduğu; bulunmayan için null.
+     * Geçmişe değil klasörün kendisine bakılır: silinen dosya sayılmaz, geçmişi temizlemek sonucu değiştirmez.
+     */
+    suspend fun twins(items: List<DownloadEntity>): List<Stored?> {
+        val s = settings.settings.first()
+        if (!s.warnTwin || items.isEmpty()) return items.map { null }
+        val folders = items.map { s.folderFor(it.kind) }.distinct().associateWith { publisher.stored(it) }
+        return withContext(Dispatchers.Default) {
+            val dates = listOf(false, true).associateWith { dated -> folders.mapValues { Twins.index(it.value, dated) } }
+            items.map { i -> ("{tarih}" in if (i.kind == MediaKind.IMAGE || i.kind == MediaKind.GALLERY) s.imageTemplate else s.videoTemplate).let { dated -> Twins.find(dates.getValue(dated).getValue(s.folderFor(i.kind)), i, dated) } }
+        }
+    }
+
     suspend fun enqueue(items: List<DownloadEntity>) {
         if (items.isEmpty()) return
         val ids = dao.insert(items)
@@ -261,7 +275,7 @@ class DownloadManager @Inject constructor(
             while (true) { delay(2000); latest.let { if (it.bytes == null && !it.ratio) dao.setProgress(item.id, it.done, it.total) } }
         }
         try {
-            val files: List<File>
+            var files: List<File>
             var note: String? = null
             var name = item.fileName
             when (item.transport) {
@@ -273,16 +287,18 @@ class DownloadManager @Inject constructor(
                     if (name.isBlank()) name = meta.name.orEmpty().ifBlank { "dosya" }
                     name = withExtension(name, meta.mime, item.url)
                     files = listOf(target)
+                    if (item.kind == MediaKind.VIDEO || item.kind == MediaKind.MOVIE) YtOptions.fromJson(item.options).let { o -> if (o.decorated) { show(latest.copy(processing = true, speed = 0)); decorate(item, o, files, name.substringAfterLast('.', "").lowercase(), dir) } }
                 }
                 Transport.YTDLP -> {
                     val share = if (s.speedLimit > 0) (s.speedLimit / lanes[0].jobs.size.coerceAtLeast(1)).coerceAtLeast(1024) else 0
                     val o = YtOptions.fromJson(item.options)
-                    files = yt.download(item.url, headersFrom(item.headers), o, dir, s.connections, s.maxRetries, share) { d, t, p ->
+                    files = yt.download(item.url, headersFrom(item.headers), o, dir, s.connections, s.maxRetries, share, { note = it }) { d, t, p ->
                         show(LiveProgress(d, t, if (p) 0 else meter.speed(d), p))
                     }
                     name = "$name.${FileTypes.extOf(files[0].name)}"
                     if (name.endsWith(".mp3")) { show(latest.copy(processing = true, speed = 0)); tagger.tag(files[0], o.track, o.artist, o.cover, headersFrom(item.headers)) }
-                    if (o.subtitles.isNotEmpty() && files.size == 1) note = "Altyazı alınamadı"
+                    if (o.subtitles.isNotEmpty() && files.size == 1) note = listOfNotNull(note, "Altyazı alınamadı").joinToString(" · ")
+                    if (!name.endsWith(".mp3") && o.decorated) { show(latest.copy(processing = true, speed = 0)); if (decorate(item, o, files, FileTypes.extOf(files[0].name), dir)) files = files.take(1) }
                 }
                 Transport.BUNDLE -> {
                     files = listOf(bundle.download(BundleTask.fromJson(item.options), dir, s.maxRetries) { d, t, b -> show(LiveProgress(d, t, meter.speed(b), bytes = b)) })
@@ -293,7 +309,8 @@ class DownloadManager @Inject constructor(
                     show(LiveProgress(0, 1000, ratio = true))
                     files = listOf(converter.convert(item.url, o, dir) { f -> show(LiveProgress((f * 1000).toLong(), 1000, ratio = true)) })
                     name = "$name.${files[0].extension}"
-                    if (o.targetBytes == null) tagger.tag(files[0], item.title, null, item.thumbnail, headersFrom(item.headers))
+                    // Etiket yalnızca MP3'e yazılabilir; başka dosyayı bozar.
+                    if (o.targetBytes == null && files[0].extension == "mp3") tagger.tag(files[0], item.title, null, item.thumbnail, headersFrom(item.headers))
                 }
             }
             saver.cancel()
@@ -309,6 +326,13 @@ class DownloadManager @Inject constructor(
                 if (item.transport == Transport.CONVERT) withContext(Dispatchers.IO) { dir.deleteRecursively() }
             }
         }
+    }
+
+    /** Kapağı, adı ve altyazıları dosyanın içine koyar. true: altyazılar içeride, ayrıca kaydedilmesi gerekmez. */
+    private suspend fun decorate(item: DownloadEntity, o: YtOptions, files: List<File>, ext: String, dir: File): Boolean {
+        val picture = File(dir, "kapak.jpg")
+        val cover = o.cover?.takeIf { EmbedArgs.coverFits(ext) }?.let { u -> picture.takeIf { tagger.picture(u, headersFrom(item.headers), o.audio != null, it) } }
+        return try { converter.embed(files[0], ext, Embed(o.track, o.artist, item.pageUrl.takeIf { o.track != null }, cover, if (o.embedSubtitles) files.drop(1) else emptyList())) } finally { picture.delete() }
     }
 
     private suspend fun finish(item: DownloadEntity, files: List<File>, name: String, s: NovaSettings, note: String?) {

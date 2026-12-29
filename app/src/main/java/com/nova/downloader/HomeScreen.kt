@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import com.nova.downloader.core.Brand
 import com.nova.downloader.core.MediaKind
 import com.nova.downloader.ui.CardShape
@@ -63,9 +64,11 @@ import com.nova.downloader.core.*
 import com.nova.downloader.database.DownloadDao
 import com.nova.downloader.database.DownloadEntity
 import com.nova.downloader.database.DownloadStatus
+import com.nova.downloader.engine.ConvertOptions
 import com.nova.downloader.engine.DownloadManager
 import com.nova.downloader.engine.LiveProgress
 import com.nova.downloader.engine.Requests
+import com.nova.downloader.engine.Stored
 import com.nova.downloader.settings.Storage
 import com.nova.downloader.settings.UpdateCenter
 import com.nova.downloader.settings.UpdatePanel
@@ -74,6 +77,7 @@ import com.nova.downloader.settings.readStorage
 import com.nova.downloader.ui.*
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import javax.inject.Inject
@@ -88,14 +92,17 @@ class HomeViewModel @Inject constructor(private val session: AnalysisSession, pr
     val update = updates.state
     fun analyze(url: String) = session.submit(url)
     fun clear() = session.clear(null)
+    /** Bulunan dosya kayıt klasöründe zaten duruyorsa o dosya. */
+    val twin = session.home.map { s -> (s as? AnalysisState.Ready)?.media?.let { m -> m.file?.let { manager.twins(listOf(Requests.file(m, it))).first() } } }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
     fun download(m: MediaAnalysis, done: () -> Unit) = viewModelScope.launch { manager.enqueue(listOf(Requests.file(m, m.file!!))); session.clear(null); done() }
+    fun convert(d: DownloadEntity, o: ConvertOptions, done: () -> Unit) = viewModelScope.launch { manager.enqueue(listOf(Requests.convert(d, o))); done() }
     fun getUpdate() = updates.download()
     fun installIntent(f: java.io.File) = updates.installIntent(f)
     fun skipUpdate() = viewModelScope.launch { (update.value as? UpdateState.Available)?.let { u -> repo.update { it.copy(skippedVersion = u.info.versionCode) } }; updates.dismiss() }
 }
 
 @Composable
-fun HomeRoute(onTab: (String) -> Unit, onBrowse: (String?) -> Unit, onQueued: () -> Unit, onPlay: (PlayerRequest) -> Unit, onView: (ViewerRequest) -> Unit, onPlaylist: (String) -> Unit, vm: HomeViewModel = hiltViewModel()) {
+fun HomeRoute(onTab: (String) -> Unit, onBrowse: (String?) -> Unit, onQueued: () -> Unit, onPlay: (PlayerRequest) -> Unit, onView: (ViewerRequest) -> Unit, onPlaylist: (String) -> Unit, onEdit: (DownloadEntity) -> Unit = {}, vm: HomeViewModel = hiltViewModel()) {
     val context = LocalContext.current
     val state by vm.state.collectAsStateWithLifecycle()
     val active by vm.active.collectAsStateWithLifecycle()
@@ -103,6 +110,7 @@ fun HomeRoute(onTab: (String) -> Unit, onBrowse: (String?) -> Unit, onQueued: ()
     val live by vm.live.collectAsStateWithLifecycle()
     val settings by vm.settings.collectAsStateWithLifecycle()
     val update by vm.update.collectAsStateWithLifecycle()
+    val twin by vm.twin.collectAsStateWithLifecycle()
     // Android panoyu yalnızca pencere odaktayken okutur.
     val focused = LocalWindowInfo.current.isWindowFocused
     var clip by remember { mutableStateOf<String?>(null) }
@@ -113,8 +121,10 @@ fun HomeRoute(onTab: (String) -> Unit, onBrowse: (String?) -> Unit, onQueued: ()
     LaunchedEffect(clip) { if (clip != null && clip != seen) { seen = clip; if (bulkOpen) vm.bulk.add(Urls.extractAll(Clipboard.text(context)).filter { Playlists.only(it) == null }) } }
     LaunchedEffect(focused, bulk) { if (focused) vm.bulk.wake() }
     LaunchedEffect(focused, settings.clipboardWatch) { clip = if (focused && settings.clipboardWatch) Urls.extract(Clipboard.text(context)) else null }
+    val convert = rememberConvertPicker { d, o -> vm.convert(d, o, onQueued) }
+    val edit = rememberEditPicker(onEdit)
     HomeScreen(state, active, live, if (settings.keepHistory) recent else emptyList(), remember(recent) { readStorage() }, clip, { u -> Playlists.only(u)?.let(onPlaylist) ?: vm.analyze(u) }, vm::clear, { vm.download(it, onQueued) }, onTab, onBrowse, { openDownload(context, it, recent, onPlay, onView) }, bulkOpen, bulk.size, { bulkOpen = !bulkOpen },
-        { BulkPanel(bulk, vm.bulk::add, vm.bulk::remove, vm.bulk::retry, vm.bulk::clear, settings.clipboardWatch) { vm.bulk.download(it); QuickWorker.start(context); onQueued() } }) {
+        { BulkPanel(bulk, vm.bulk::add, vm.bulk::remove, vm.bulk::retry, vm.bulk::clear, settings.clipboardWatch) { vm.bulk.download(it); QuickWorker.start(context); onQueued() } }, convert, edit, twin) {
         if (update is UpdateState.Available || update is UpdateState.Downloading || update is UpdateState.Ready) Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             UpdatePanel("", true, update, {}, vm::getUpdate, { context.startActivity(vm.installIntent(it)) }, null) {}
             if (update is UpdateState.Available) GhostButton("Bu sürümü atla", { vm.skipUpdate() })
@@ -126,7 +136,7 @@ fun HomeRoute(onTab: (String) -> Unit, onBrowse: (String?) -> Unit, onQueued: ()
 fun HomeScreen(
     state: AnalysisState, active: List<DownloadEntity>, live: Map<Long, LiveProgress>, recent: List<DownloadEntity>, storage: Storage, clip: String?,
     onAnalyze: (String) -> Unit, onClear: () -> Unit, onDownloadFile: (MediaAnalysis) -> Unit, onTab: (String) -> Unit, onBrowse: (String?) -> Unit, onOpen: (DownloadEntity) -> Unit,
-    bulkOpen: Boolean = false, bulkCount: Int = 0, onBulk: () -> Unit = {}, bulk: @Composable () -> Unit = {}, update: @Composable () -> Unit = {}
+    bulkOpen: Boolean = false, bulkCount: Int = 0, onBulk: () -> Unit = {}, bulk: @Composable () -> Unit = {}, onConvert: () -> Unit = {}, onEdit: () -> Unit = {}, twin: Stored? = null, update: @Composable () -> Unit = {}
 ) {
     var url by rememberSaveable { mutableStateOf("") }
     var ignored by rememberSaveable { mutableStateOf<String?>(null) }
@@ -171,14 +181,21 @@ fun HomeScreen(
                         }
                         IconBtn(NovaIcons.Close, "Kapat", onClear, tint = nova.muted)
                     }
-                    PrimaryButton("Dosyayı indir", { onDownloadFile(m) }, Modifier.fillMaxWidth(), NovaIcons.Download)
+                    twin?.let { TwinNotice(it.name, Format.bytes(it.size)) }
+                    PrimaryButton(if (twin != null) "Yine de indir" else "Dosyayı indir", { onDownloadFile(m) }, Modifier.fillMaxWidth(), NovaIcons.Download)
                 }
             }
         } } }
         item {
-            Row(Modifier.height(IntrinsicSize.Min), Arrangement.spacedBy(12.dp)) {
-                KindTile(MediaKind.VIDEO, "Video ara", "Siteler ve ses", Modifier.weight(1f).fillMaxHeight()) { onTab("video") }
-                KindTile(MediaKind.IMAGE, "Görsel ara", "Siteler ve giriş", Modifier.weight(1f).fillMaxHeight()) { onTab("gorsel") }
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(Modifier.height(IntrinsicSize.Min), Arrangement.spacedBy(12.dp)) {
+                    HomeTile(MediaKind.VIDEO.icon(), MediaKind.VIDEO.color(), "Video ara", "Siteler ve ses", Modifier.weight(1f).fillMaxHeight()) { onTab("video") }
+                    HomeTile(MediaKind.IMAGE.icon(), MediaKind.IMAGE.color(), "Görsel ara", "Siteler ve giriş", Modifier.weight(1f).fillMaxHeight()) { onTab("gorsel") }
+                }
+                Row(Modifier.height(IntrinsicSize.Min), Arrangement.spacedBy(12.dp)) {
+                    HomeTile(NovaIcons.Refresh, nova.audio, "Dönüştür", "MP3 yap ya da küçült", Modifier.weight(1f).fillMaxHeight(), onConvert)
+                    HomeTile(NovaIcons.Cut, nova.file, "Düzenle", "Kes, döndür, birleştir", Modifier.weight(1f).fillMaxHeight(), onEdit)
+                }
             }
         }
         if (active.isNotEmpty()) item {
@@ -250,12 +267,11 @@ private val BasketLight = Color(0xFFFFDFA3)
 private val BasketMid = Color(0xFFF2BC6B)
 private val BasketShade = Color(0xFFC98638)
 
-/** Yalnızca o türü arar, desteklenen siteleri gösterir. */
 @Composable
-private fun KindTile(kind: MediaKind, title: String, text: String, modifier: Modifier, onClick: () -> Unit) = Row(
+private fun HomeTile(icon: ImageVector, color: Color, title: String, text: String, modifier: Modifier, onClick: () -> Unit) = Row(
     modifier.glassCard(CardShape).clickable(role = Role.Button, onClick = onClick).padding(14.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically
 ) {
-    Badge(kind.icon(), kind.color())
+    Badge(icon, color)
     Column { Text(title, style = MaterialTheme.typography.titleSmall, color = nova.text); Text(text, style = MaterialTheme.typography.bodySmall, color = nova.muted) }
 }
 

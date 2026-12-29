@@ -7,6 +7,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.animateFloatAsState
 import com.nova.downloader.database.DownloadDao
+import com.nova.downloader.database.DownloadEntity
 import kotlinx.coroutines.flow.map
 import androidx.compose.foundation.shape.CircleShape
 import com.nova.downloader.ui.Ink
@@ -136,6 +137,7 @@ object Showing {
     var viewer by mutableStateOf<ViewerRequest?>(null)
     var browserUrl by mutableStateOf<String?>(null)
     var playlist by mutableStateOf<String?>(null)
+    var editor by mutableStateOf<DownloadEntity?>(null)
 }
 
 private val fullScreens = setOf("oynatici", "gorsel-ac", "tarayici")
@@ -178,12 +180,13 @@ private fun NovaRoot(vm: MainViewModel) {
     val browse = { url: String? -> Showing.browserUrl = url; nav.navigate("tarayici") { launchSingleTop = true } }
     val play = { r: PlayerRequest -> Showing.player = r; nav.navigate("oynatici") { launchSingleTop = true } }
     val view = { r: ViewerRequest -> Showing.viewer = r; nav.navigate("gorsel-ac") { launchSingleTop = true } }
+    val edit = { d: DownloadEntity -> Showing.editor = d; nav.navigate("duzenle") { launchSingleTop = true } }
     val full = current in fullScreens
     val tray by vm.tray.collectAsStateWithLifecycle()
     val live by vm.live.collectAsStateWithLifecycle()
     val waiting by vm.waiting.collectAsStateWithLifecycle()
     // Video ve görsel araması ana sayfanın altındadır.
-    val section = if (current == "video" || current == "gorsel" || current == "liste") "ana" else if (current == "kilitli") "indirmeler" else current
+    val section = if (current == "video" || current == "gorsel" || current == "liste" || current == "duzenle") "ana" else if (current == "kilitli") "indirmeler" else current
     val open = { t: Tab -> if (t.route == "tarayici") browse(null) else nav.tab(t.route) }
     val badge = { t: Tab -> if (t.route == "indirmeler") waiting else 0 }
 
@@ -218,11 +221,12 @@ private fun NovaRoot(vm: MainViewModel) {
                     CompositionLocalProvider(LocalBottomSpace provides if (full) 0.dp else (barHeight - keyboard).coerceAtLeast(0.dp)) {
                         NavHost(nav, "ana", Modifier.weight(1f).then(if (full) Modifier.fillMaxWidth() else Modifier.widthIn(max = 1100.dp).align(Alignment.CenterHorizontally)),
                             enterTransition = { fadeIn(tween(200)) + slideInVertically(tween(220)) { it / 40 } }, exitTransition = { fadeOut(tween(120)) }, popEnterTransition = { fadeIn(tween(200)) }, popExitTransition = { fadeOut(tween(120)) }) {
-                            composable("ana") { HomeRoute({ nav.tab(it) }, browse, queued, play, view, playlist) }
-                            composable("video") { VideoRoute(queued, { m, s -> play(PlayerRequest(s.previewUrl!!, m.title, s.headers)) }, browse, { nav.popBackStack() }, playlist) }
+                            composable("ana") { HomeRoute({ nav.tab(it) }, browse, queued, play, view, playlist, edit) }
+                            composable("video") { VideoRoute(queued, { m, s -> play(PlayerRequest(s.previewUrl!!, m.title, s.headers + s.previewHeaders, audio = s.previewAudio)) }, browse, { nav.popBackStack() }, playlist) }
                             composable("liste") { Showing.playlist?.let { PlaylistRoute(it, { nav.popBackStack() }, queued) } }
                             composable("gorsel") { ImageRoute(queued, { m, i -> view(ViewerRequest(m.images.map { ViewItem(it.url, it.thumbUrl, it.headers) }, i)) }, browse, { nav.popBackStack() }) }
-                            composable("indirmeler") { DownloadsRoute({ nav.navigate("kilitli") { launchSingleTop = true } }, play, view) }
+                            composable("indirmeler") { DownloadsRoute({ nav.navigate("kilitli") { launchSingleTop = true } }, play, view, edit) }
+                            composable("duzenle") { Showing.editor?.let { EditorRoute(it, { nav.popBackStack() }, queued) } }
                             composable("kilitli") { VaultRoute({ nav.popBackStack() }, play, view) }
                             composable("ayarlar") { SettingsRoute(Shortcuts::tile, Shortcuts::widget) }
                             composable("tarayici") { BrowserScreen(Showing.browserUrl, { nav.popBackStack() }, { nav.tab("ana") }) }

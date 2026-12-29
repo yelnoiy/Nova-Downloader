@@ -57,6 +57,8 @@ class PlaylistViewModel @Inject constructor(private val reader: PlaylistReader, 
             state.value = try { PlaylistState(reader.read(list)) } catch (e: CancellationException) { throw e } catch (e: Exception) { PlaylistState(error = Errors.userMessage(Errors.from(e))) }
         }
     }
+    /** Kayıt klasöründe zaten duran videoların listedeki sırası. */
+    suspend fun twins(items: List<PlaylistItem>, q: BulkQuality): List<Int> = manager.twins(playlistEntities(items, q, false, settings.settings.first())).let { t -> items.indices.filter { t[it] != null }.map { items[it].index } }
     fun download(picked: List<PlaylistItem>, q: BulkQuality, numbered: Boolean, done: () -> Unit) = viewModelScope.launch {
         manager.enqueue(playlistEntities(picked, q, numbered, settings.settings.first())); done()
     }
@@ -77,12 +79,12 @@ fun playlistEntities(picked: List<PlaylistItem>, q: BulkQuality, numbered: Boole
 fun PlaylistRoute(id: String, onBack: () -> Unit, onQueued: () -> Unit, vm: PlaylistViewModel = hiltViewModel()) {
     LaunchedEffect(id) { vm.open(id) }
     val state by vm.state.collectAsStateWithLifecycle()
-    PlaylistScreen(state, onBack, { vm.open(id, true) }) { p, q, n -> vm.download(p, q, n, onQueued) }
+    PlaylistScreen(state, onBack, { vm.open(id, true) }, vm::twins) { p, q, n -> vm.download(p, q, n, onQueued) }
 }
 
 @Composable
-fun PlaylistScreen(state: PlaylistState, onBack: () -> Unit, onRetry: () -> Unit, onDownload: (List<PlaylistItem>, BulkQuality, Boolean) -> Unit) {
-    state.list?.let { PlaylistPicker(it, onBack, onDownload); return }
+fun PlaylistScreen(state: PlaylistState, onBack: () -> Unit, onRetry: () -> Unit, onTwins: suspend (List<PlaylistItem>, BulkQuality) -> List<Int> = { _, _ -> emptyList() }, onDownload: (List<PlaylistItem>, BulkQuality, Boolean) -> Unit) {
+    state.list?.let { PlaylistPicker(it, onBack, onTwins, onDownload); return }
     Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), Arrangement.spacedBy(16.dp)) {
         ScreenHeader("Liste", onBack = onBack)
         if (state.error != null) Notice(state.error) { GhostButton("Yeniden dene", onRetry, icon = NovaIcons.Refresh) }
@@ -93,11 +95,20 @@ fun PlaylistScreen(state: PlaylistState, onBack: () -> Unit, onRetry: () -> Unit
 }
 
 @Composable
-private fun PlaylistPicker(list: Playlist, onBack: () -> Unit, onDownload: (List<PlaylistItem>, BulkQuality, Boolean) -> Unit) {
+private fun PlaylistPicker(list: Playlist, onBack: () -> Unit, onTwins: suspend (List<PlaylistItem>, BulkQuality) -> List<Int>, onDownload: (List<PlaylistItem>, BulkQuality, Boolean) -> Unit) {
     val open = remember(list) { list.items.filter { it.blocked == null } }
     var off by rememberSaveable(list.title) { mutableStateOf(emptyList<Int>()) }
     var quality by rememberSaveable { mutableStateOf(BulkQuality.BEST) }
     var numbered by rememberSaveable { mutableStateOf(true) }
+    val sound = quality == BulkQuality.AUDIO
+    // Klasörde olanlar bir kez seçimden çıkarılır; kullanıcının sonradan seçtiğine karışılmaz. Video ile ses ayrı dosyadır.
+    var here by rememberSaveable(list.title) { mutableStateOf(emptyList<Int>()) }
+    var looked by rememberSaveable(list.title) { mutableStateOf<Boolean?>(null) }
+    LaunchedEffect(list, sound) {
+        if (looked == sound) return@LaunchedEffect
+        val found = onTwins(open, quality)
+        off = off - here.toSet() + found; here = found; looked = sound
+    }
     val dropped = remember(off) { off.toSet() }
     val picked = open.filter { it.index !in dropped }
     Box(Modifier.fillMaxSize()) {
@@ -112,8 +123,9 @@ private fun PlaylistPicker(list: Playlist, onBack: () -> Unit, onDownload: (List
             }
             item { Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) { BulkQuality.entries.forEach { q -> Pill(q.label, q == quality, { quality = q }) } } }
             item { SwitchRow("Adın başına sıra numarası koy", "Dosyalar klasörde liste sırasıyla dizilir.", numbered) { numbered = it } }
+            if (here.isNotEmpty()) item { Notice("${here.size} ${if (sound) "ses" else "video"} klasöründe zaten var. Onları seçmeden bıraktım; istersen yine seçebilirsin.", color = nova.warn, icon = NovaIcons.Folder) }
             item { GhostButton(if (picked.isEmpty()) "Tümünü seç" else "Seçimi kaldır", { off = if (picked.isEmpty()) emptyList() else open.map { it.index } }, icon = if (picked.isEmpty()) NovaIcons.Check else NovaIcons.Close) }
-            items(list.items, key = { it.index }) { i -> ItemRow(i, i.blocked == null && i.index !in dropped) { on -> off = if (on) off - i.index else off + i.index } }
+            items(list.items, key = { it.index }) { i -> ItemRow(i, i.blocked == null && i.index !in dropped, i.index in here) { on -> off = if (on) off - i.index else off + i.index } }
         }
         Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().bottomFade().padding(bottom = LocalBottomSpace.current).padding(horizontal = 16.dp, vertical = 10.dp)) {
             PrimaryButton(if (picked.isEmpty()) "Video seç" else if (quality == BulkQuality.AUDIO) "${picked.size} sesi indir" else "${picked.size} videoyu indir", { onDownload(picked, quality, numbered) }, Modifier.fillMaxWidth(), NovaIcons.Download, picked.isNotEmpty())
@@ -122,13 +134,13 @@ private fun PlaylistPicker(list: Playlist, onBack: () -> Unit, onDownload: (List
 }
 
 @Composable
-private fun ItemRow(i: PlaylistItem, on: Boolean, onChange: (Boolean) -> Unit) = Row(
+private fun ItemRow(i: PlaylistItem, on: Boolean, here: Boolean, onChange: (Boolean) -> Unit) = Row(
     Modifier.fillMaxWidth().alpha(if (i.blocked == null) 1f else .5f).clip(ControlShape).toggleable(on, i.blocked == null, Role.Checkbox, onChange).padding(vertical = 6.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically
 ) {
     CheckDot(on)
     Thumb(i.thumbnail, MediaKind.VIDEO, Modifier.size(84.dp, 52.dp))
     Column(Modifier.weight(1f)) {
         Text("${i.index}. ${i.title}", style = MaterialTheme.typography.titleSmall, color = nova.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        (i.blocked ?: i.durationSec?.let(Format::duration))?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = nova.muted) }
+        (i.blocked ?: listOfNotNull(i.durationSec?.let(Format::duration), "Klasörde var".takeIf { here }).joinToString(" · ").ifEmpty { null })?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = if (here) nova.warn else nova.muted) }
     }
 }

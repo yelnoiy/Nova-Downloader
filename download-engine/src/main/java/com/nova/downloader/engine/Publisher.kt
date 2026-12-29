@@ -4,6 +4,7 @@ import android.content.ContentValues
 import android.content.Context
 import android.net.Uri
 import android.os.Environment
+import android.provider.DocumentsContract
 import android.provider.MediaStore
 import androidx.documentfile.provider.DocumentFile
 import com.nova.downloader.core.ErrorKind
@@ -31,6 +32,8 @@ interface Publisher {
     suspend fun publish(file: File, name: String, kind: MediaKind, folder: String, treeUri: String): Published
     suspend fun delete(uri: String): Boolean
     suspend fun exists(uri: String): Boolean
+    /** Dosyaların kaydedildiği klasörde şu an duranlar. [treeUri] boşsa İndirilenler/Zembil; okunamazsa liste boştur. */
+    suspend fun stored(treeUri: String): List<Stored> = emptyList()
 }
 
 @Singleton
@@ -114,6 +117,21 @@ class AndroidPublisher @Inject constructor(@ApplicationContext private val conte
     override suspend fun exists(uri: String): Boolean = withContext(Dispatchers.IO) {
         runCatching { resolver.openFileDescriptor(Uri.parse(uri), "r")?.use { true } }.getOrNull() ?: false
     }
+
+    override suspend fun stored(treeUri: String): List<Stored> = withContext(Dispatchers.IO) {
+        try {
+            if (treeUri.isEmpty()) resolver.query(MediaStore.Downloads.EXTERNAL_CONTENT_URI, arrayOf(MediaStore.MediaColumns.DISPLAY_NAME, MediaStore.MediaColumns.SIZE),
+                "${MediaStore.MediaColumns.RELATIVE_PATH} LIKE ?", arrayOf("${Environment.DIRECTORY_DOWNLOADS}/${com.nova.downloader.core.Brand.FOLDER}/%"), null).read()
+            else Uri.parse(treeUri).let { tree ->
+                // DocumentFile her dosya için ayrı sorgu yapar; kalabalık klasörde saniyeler sürerdi.
+                resolver.query(DocumentsContract.buildChildDocumentsUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree)),
+                    arrayOf(DocumentsContract.Document.COLUMN_DISPLAY_NAME, DocumentsContract.Document.COLUMN_SIZE), null, null, null).read()
+            }
+        } catch (e: RuntimeException) { emptyList() }
+    }
+
+    /** Boş dosyalar yarım kalmış kayıtlardır; klasörlerin boyutu da çoğunlukla sıfırdır. */
+    private fun android.database.Cursor?.read(): List<Stored> = this?.use { c -> buildList { while (c.moveToNext()) { val name = c.getString(0) ?: continue; val size = c.getLong(1); if (size > 0 && '.' in name) add(Stored(name, size)) } } }.orEmpty()
 
     companion object {
         fun categoryFolder(kind: MediaKind) = when (kind) {

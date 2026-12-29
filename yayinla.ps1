@@ -1,7 +1,7 @@
 ﻿# Yeni sürüm yayımlar: test eder, derler, APK'ları ve surum.json dosyasını GitHub sürümüne koyar.
 # Önce app/build.gradle.kts içinde versionCode ve versionName artırılmalıdır.
-# Kullanım: .\yayinla.ps1 -Depo kullanici/depo -Notlar "Neler değişti"   (-YalnizHazirla: yüklemeden hazırlar)
-param([Parameter(Mandatory)][string]$Notlar, [Parameter(Mandatory)][string]$Depo, [switch]$YalnizHazirla)
+# Kullanım: .\yayinla.ps1 -Depo kullanici/depo -Notlar "Neler değişti"   (-YalnizHazirla: yüklemeden hazırlar, -TestYok: testleri çalıştırmaz)
+param([Parameter(Mandatory)][string]$Notlar, [Parameter(Mandatory)][string]$Depo, [switch]$YalnizHazirla, [switch]$TestYok)
 $ErrorActionPreference = 'Stop'
 $kok = $PSScriptRoot
 # Telefondaki uygulama yalnızca aynı anahtarla imzalanmış APK ile güncellenir.
@@ -12,7 +12,8 @@ $kod = [int][regex]::Match($gradle, 'versionCode = (\d+)').Groups[1].Value
 $ad = [regex]::Match($gradle, 'versionName = "([^"]+)"').Groups[1].Value
 $adres = "https://github.com/$Depo/releases/latest/download"
 
-& "$kok\gradlew.bat" -p $kok testDebugUnitTest :core:test :patch-tool:test :app:assembleRelease "-PnovaUpdateUrl=$adres" --console=plain -q
+$testler = if ($TestYok) { @() } else { 'testDebugUnitTest', ':core:test', ':patch-tool:test' }
+& "$kok\gradlew.bat" -p $kok @testler :app:assembleRelease "-PnovaUpdateUrl=$adres" --console=plain -q
 if ($LASTEXITCODE -ne 0) { throw 'Test veya derleme başarısız; yayımlanmadı.' }
 
 $sdk = if ($env:ANDROID_HOME) { $env:ANDROID_HOME } else { "$env:USERPROFILE\AndroidSdk" }
