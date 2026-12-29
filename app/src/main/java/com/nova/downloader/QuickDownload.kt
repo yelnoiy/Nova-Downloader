@@ -4,13 +4,14 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Color
 import android.os.Bundle
+import android.view.MotionEvent
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
+import androidx.activity.addCallback
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.hilt.work.HiltWorker
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -31,6 +32,7 @@ import com.nova.downloader.ui.NovaTheme
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
 import dagger.hilt.android.AndroidEntryPoint
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
@@ -86,26 +88,41 @@ class PasteActivity : InstantActivity() {
     private val picker: PickViewModel by viewModels()
     private var read = false
 
+    private var shown = false
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        // Ekran döndüğünde pencere kaldığı yerden sürer; pano yeniden okunmaz.
-        if (picker.state.value != null) { read = true; show() }
+        // Ekran döndüğünde kaldığı yerden sürer; pano yeniden okunmaz.
+        if (picker.state.value != null) { read = true; follow() }
     }
 
-    override fun ask(urls: List<String>): Boolean { picker.open(urls); show(); return true }
+    override fun ask(urls: List<String>): Boolean {
+        Toast.makeText(applicationContext, "Zembil bağlantıya bakıyor", Toast.LENGTH_SHORT).show()
+        picker.open(urls); follow(); return true
+    }
+
+    /** Pencere ancak seçilecek birden çok fotoğraf varsa görünür; tek fotoğraf ve video sormadan iner. */
+    private fun follow() {
+        onBackPressedDispatcher.addCallback(this) { if (shown) finish() else show() }
+        lifecycleScope.launch { picker.state.filterNotNull().collect { s -> if (s.done != null) leave(s.done) else if (s.media.isNotEmpty() || s.error != null) show() } }
+    }
+
+    // Bağlantıya bakılırken görünmez pencere dokunuşu alttaki uygulamaya geçirmez; neyin beklendiği o zaman gösterilir.
+    override fun onTouchEvent(event: MotionEvent): Boolean { if (picker.state.value?.done == null && picker.state.value != null) show(); return super.onTouchEvent(event) }
 
     private fun show() {
+        if (shown) return
+        shown = true
         SystemBarStyle.dark(Color.TRANSPARENT).let { enableEdgeToEdge(it, it) }
         setContent {
             val s by picker.settings.collectAsStateWithLifecycle()
             val state by picker.state.collectAsStateWithLifecycle()
-            LaunchedEffect(state?.done) { state?.done?.let(::leave) }
             s?.let { NovaTheme(it.theme, it.glass, it.accent) { state?.takeIf { p -> p.done == null }?.let { p -> PickWindow(p, ::finish, picker::skip, picker::retry, picker::send) } } }
         }
     }
 
-    // Ana ekrana dönülünce pencere arkada, bir daha ulaşılamayacak biçimde kalmasın.
-    override fun onUserLeaveHint() { super.onUserLeaveHint(); if (picker.state.value != null) finish() }
+    // Başka uygulamaya geçilince pencere arkada, bir daha ulaşılamayacak biçimde kalmaz. Henüz sorulmamışsa indirme arkada sürer.
+    override fun onUserLeaveHint() { super.onUserLeaveHint(); if (picker.state.value != null) { if (shown) finish() else picker.skip() } }
 
     // Android panoyu yalnızca odaktaki pencereye verir; onCreate sırasında pano boş görünür.
     override fun onWindowFocusChanged(hasFocus: Boolean) {

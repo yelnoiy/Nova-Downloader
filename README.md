@@ -15,8 +15,8 @@ Adı, eskiden pencereden iple sarkıtılan hasır sepetten gelir. 2.0 öncesinde
 - **Müzik bilgisi:** MP3 dosyalarına kapak, parça ve sanatçı adı yazılır.
 - **Altyazı dili:** Ayarda seçilen dil videoda varsa altyazı dosyası da kendiliğinden iner.
 - **Bölüm indirme:** Videonun yalnızca iki süre arasındaki kısmı indirilir. Görüntü yeniden işlenmediği için bölüm birkaç saniye erken başlayabilir.
-- **Dönüştürme:** Telefondaki bir video MP3'e çevrilir ya da seçilen boyuta küçültülür; asıl dosya yerinde kalır ve internet gerekmez.
-- **Kısayollar:** Bildirim paneli düğmesi ve ana ekran widget'ı, kopyalanan bağlantıyı uygulamayı açmadan indirir. Ayarda açılırsa, birden fazla fotoğraf olduğunda küçük bir pencerede hangilerinin ineceğini sorar.
+- **Dönüştürme:** Telefondaki bir video MP3'e çevrilir ya da seçilen boyuta küçültülür; ana sayfadan da kitaplıktan da başlatılır. Asıl dosya yerinde kalır ve internet gerekmez.
+- **Kısayollar:** Bildirim paneli düğmesi ve ana ekran widget'ı, kopyalanan bağlantıyı uygulamayı açmadan indirir. Ayarda açılırsa, birden fazla fotoğraf olduğunda küçük bir pencerede hangilerinin ineceğini sorar. Tek fotoğraf ve video sormadan iner.
 - **Renkler:** Beş hazır renk; Android 12 ve üstünde duvar kâğıdına uyan renk.
 - **Kilitli klasör:** Seçilen dosyalar uygulamanın özel alanına taşınır, parmak izi ya da ekran kilidiyle açılır. Uygulama kaldırılırsa bu dosyalar da silinir.
 - **İndirme motoru:** Çok bağlantı, HTTP Range, kaldığı yerden devam, kuyruk, öncelik, hız sınırı, yeniden deneme.

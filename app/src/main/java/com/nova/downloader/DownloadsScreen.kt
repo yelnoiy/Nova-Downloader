@@ -151,8 +151,7 @@ fun DownloadsScreen(
     var sheet by remember { mutableStateOf<DownloadEntity?>(null) }
     var deleting by remember { mutableStateOf<DownloadEntity?>(null) }
     var converting by remember { mutableStateOf<DownloadEntity?>(null) }
-    val context = LocalContext.current
-    val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { u -> u?.let { converting = pickedFile(context, it) } }
+    val pick = rememberConvertPicker { d, o -> tab = 0; onConvert(d, o) }
     var locking by remember { mutableStateOf<DownloadEntity?>(null) }
     val shown = remember(done, query, filter, sort) { library(done, query, filter, sort) }
     LazyVerticalGrid(GridCells.Adaptive(150.dp), Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 16.dp + LocalBottomSpace.current), verticalArrangement = Arrangement.spacedBy(12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -184,7 +183,7 @@ fun DownloadsScreen(
                 }
             }
             full { Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) { LibraryFilter.entries.forEach { f -> Pill(f.label, f == filter, { filter = f }) } } }
-            full { GhostButton("Telefondaki videoyu dönüştür", { pick.launch(arrayOf("video/*", "audio/*")) }, Modifier.fillMaxWidth(), NovaIcons.Refresh) }
+            full { GhostButton("Telefondaki videoyu dönüştür", pick, Modifier.fillMaxWidth(), NovaIcons.Refresh) }
             if (shown.isEmpty()) full { EmptyState(NovaIcons.Folder, if (done.isEmpty()) "Kitaplık boş" else "Eşleşen dosya yok", if (done.isEmpty()) "Geçmiş açıkken biten indirmeler burada toplanır." else "Aramayı veya filtreyi değiştir.") }
             else if (folders) shown.groupBy { it.folder.ifEmpty { "Klasörsüz" } }.toSortedMap().forEach { (f, l) ->
                 full("k$f") { SectionTitle(f) { Text("${l.size}", style = MaterialTheme.typography.bodyMedium, color = nova.muted) } }
@@ -212,9 +211,7 @@ fun DownloadsScreen(
             }
         }
     }
-    converting?.let { d ->
-        ModalBottomSheet({ converting = null }, containerColor = nova.surface) { ConvertPanel(d) { o -> converting = null; tab = 0; onConvert(d, o) } }
-    }
+    converting?.let { d -> ConvertSheet(d, { converting = null }) { o -> converting = null; tab = 0; onConvert(d, o) } }
     locking?.let { d -> Confirm("Kilitli klasöre taşınsın mı?", "Dosya galeriden ve kitaplıktan çıkar; yalnızca parmak izin ya da ekran kilidinle açılır. $VAULT_WARNING", "Kilitle", { locking = null }) { locking = null; onAct(Action.LOCK, d) } }
     deleting?.let { d -> Confirm("Dosya silinsin mi?", "\"${d.fileName}\" telefondan kalıcı olarak silinir.", "Dosyayı sil", { deleting = null }) { deleting = null; onAct(Action.DELETE, d) } }
 }
@@ -231,6 +228,20 @@ private fun pickedFile(c: Context, u: Uri): DownloadEntity {
 
 /** Yalnızca dosyadan gerçekten küçük olan boyutlar sunulur. */
 internal fun shrinkSizes(bytes: Long) = listOf(16L, 25, 50, 100, 250, 500).map { it shl 20 }.filter { it < bytes * 9 / 10 }
+
+/** Telefondan dosya seçtirir, ardından dönüştürme seçeneklerini açar. */
+@Composable
+internal fun rememberConvertPicker(onConvert: (DownloadEntity, ConvertOptions) -> Unit): () -> Unit {
+    val context = LocalContext.current
+    var file by remember { mutableStateOf<DownloadEntity?>(null) }
+    val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { u -> u?.let { file = pickedFile(context, it) } }
+    file?.let { d -> ConvertSheet(d, { file = null }) { o -> file = null; onConvert(d, o) } }
+    return { pick.launch(arrayOf("video/*", "audio/*")) }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ConvertSheet(d: DownloadEntity, onClose: () -> Unit, onPick: (ConvertOptions) -> Unit) = ModalBottomSheet(onClose, containerColor = nova.surface) { ConvertPanel(d, onPick) }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
