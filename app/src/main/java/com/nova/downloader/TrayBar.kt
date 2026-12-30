@@ -35,12 +35,12 @@ fun Tray.text(): String = when {
 
 /** Hangi ekranda olunursa olunsun son indirmelerin durumunu gösterir; bitince kendiliğinden kapanır. */
 @Composable
-fun TrayBar(tray: Tray?, live: Map<Long, LiveProgress>, onSeen: (Tray) -> Unit, onOpen: () -> Unit, backdrop: Backdrop? = null) {
+fun TrayBar(tray: Tray?, live: Map<Long, LiveProgress>, onSeen: (Tray) -> Unit, onOpen: () -> Unit, backdrop: Backdrop? = null, shown: Boolean = true) {
     // Kapanış canlandırması sırasında yazı kaybolmasın.
     var last by remember { mutableStateOf(tray) }
     if (tray != null) last = tray
     LaunchedEffect(tray) { if (tray?.finished == true) { delay(if (tray.failed > 0) 8_000 else 4_000); onSeen(tray) } }
-    AnimatedVisibility(tray != null, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
+    AnimatedVisibility(tray != null && shown, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
         val t = last ?: return@AnimatedVisibility
         Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp).then(if (backdrop != null) Modifier.liquidGlass(backdrop, CardShape, 26.dp, nova.raised) else Modifier.clip(CardShape).background(nova.raised)).clickable(role = Role.Button, onClickLabel = "İndirmeleri aç", onClick = onOpen).padding(horizontal = 18.dp, vertical = 15.dp), Arrangement.spacedBy(10.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {

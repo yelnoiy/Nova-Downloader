@@ -142,6 +142,12 @@ object Playlists {
     fun url(id: String) = "https://www.youtube.com/playlist?list=$id"
 }
 
+/** YouTube kanallarının topluluk gönderileri. */
+object YoutubePosts {
+    private val address = Regex("(?:/post/|[?&]lb=)(Ug[\\w-]{10,})")
+    fun id(url: String): String? = if (Urls.hostIs(url, "youtube.com")) address.find(url)?.groupValues?.get(1) else null
+}
+
 object Format {
     fun bytes(n: Long): String {
         if (n < 1024) return "$n B"

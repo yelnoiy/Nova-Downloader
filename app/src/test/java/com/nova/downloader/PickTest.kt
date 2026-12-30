@@ -72,12 +72,12 @@ class PickTest {
     @After fun stop() { app.manager.tray.value?.let(app.manager::dismissTray); server.shutdown() }
 
     /** Panoya [links] konmuşken düğmeye basılmış gibi açar. */
-    private fun press(vararg links: String, on: Boolean = true): ActivityController<PasteActivity> {
+    private fun press(vararg links: String, on: Boolean = true, popups: Boolean = true): ActivityController<PasteActivity> {
         app.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("", links.joinToString("\n")))
         val c = Robolectric.buildActivity(PasteActivity::class.java).create().also { opened += it }
         val none = object : PageSniffer { override suspend fun sniff(url: String): SniffedPage? = null }
         BulkList::class.java.getDeclaredField("session").apply { isAccessible = true }.set(c.get().bulk, AnalysisSession(UniversalAnalyzer(PageFetcher(OkHttpClient()), setOf(site)), none))
-        runBlocking { c.get().settings.update { it.copy(pickPhotos = on, theme = ThemeMode.DARK) } }
+        runBlocking { c.get().settings.update { it.copy(pickPhotos = on, popups = popups, theme = ThemeMode.DARK) } }
         ShadowToast.reset()
         ShadowChoreographer.setPaused(false); c.start().resume().visible(); idle()
         // Dönen halka hiç durmadığı için kareler bundan sonra ancak saat ilerletilince çizilir.
@@ -126,15 +126,28 @@ class PickTest {
         }
     }
 
-    @Test fun `okunurken dokununca ne beklendigi gorunur`() {
+    @Test fun `okunurken dokununca pencere acilmaz`() {
         gate = CompletableDeferred()
-        val c = press(url("/p/3-0")); c.touch(200f, 300f); c.waitFor("Bağlantıya bakılıyor"); c.get().shot("sec-okunuyor"); assertFalse(c.get().isFinishing)
+        val c = press(url("/p/1-0")); c.touch(200f, 300f); repeat(10) { idle() }; assertTrue(c.nodes().isEmpty()); assertFalse(c.get().isFinishing)
+        gate!!.complete(Unit); c.closed("Zembil indiriyor: En iyi"); assertTrue(c.nodes().isEmpty())
     }
 
-    @Test fun `okunurken geri basinca once pencere gorunur`() {
+    @Test fun `okunurken geri basinca indirme arkada surer`() {
         gate = CompletableDeferred()
-        val d = press(url("/p/3-0")); d.get().onBackPressedDispatcher.onBackPressed(); d.waitFor("Bağlantıya bakılıyor"); assertFalse(d.get().isFinishing)
-        d.get().onBackPressedDispatcher.onBackPressed(); assertTrue(d.get().isFinishing)
+        val d = press(url("/p/3-0")); d.get().onBackPressedDispatcher.onBackPressed(); d.closed("Zembil indiriyor: En iyi"); assertTrue(d.nodes().isEmpty())
+    }
+
+    @Test fun `kisa yazilar kapaliyken sessizce iner`() {
+        val c = press(url("/p/1-0"), popups = false); until({ "pencere kapanmalı" }) { c.get().isFinishing }
+        assertEquals(1, c.queued().size); assertNull(ShadowToast.getTextOfLatestToast())
+    }
+
+    @Test fun `sayfadaki tek asil fotograf tek sayilir`() {
+        fun page(vararg i: ImageItem) = MediaAnalysis("https://s.com/a", MediaKind.GALLERY, "Sayfa", "s.com", images = i.toList(), loose = true)
+        val big = ImageItem("https://s.com/foto.jpg", width = 1600, height = 1200)
+        assertEquals(listOf(big), BulkList.lead(page(ImageItem("https://s.com/foto-1200x630.jpg", width = 1200, height = 630), big, ImageItem("https://s.com/ilgili.jpg", width = 400, height = 300))).images)
+        page(big, ImageItem("https://s.com/baska.jpg", width = 1600, height = 1200)).let { assertEquals(it, BulkList.lead(it)) }
+        page(big, ImageItem("https://s.com/kucuk.jpg", width = 300, height = 300)).copy(loose = false).let { assertEquals(it, BulkList.lead(it)) }
     }
 
     @Test fun `okunurken ayrilinca indirme arkada surer`() {
@@ -146,7 +159,7 @@ class PickTest {
         gate = CompletableDeferred()
         val c = press("https://youtu.be/abc"); c.closed("Zembil indiriyor: En iyi"); assertTrue(c.nodes().isEmpty())
         for (u in listOf("https://www.instagram.com/p/a/", "https://site.com/a")) assertTrue(mayHavePhotos(listOf("https://youtu.be/a", u)))
-        assertFalse(mayHavePhotos(emptyList()))
+        assertFalse(mayHavePhotos(emptyList())); assertTrue(mayHavePhotos(listOf("https://www.youtube.com/post/UgkxeIP_G_VzwOLlITj4J7f")))
     }
 
     @Test fun `vazgecince ve disina dokununca hicbir sey inmez`() {
@@ -157,15 +170,10 @@ class PickTest {
         }
     }
 
-    @Test fun `beklemeden indir`() {
-        gate = CompletableDeferred()
-        val c = press(url("/p/5-0")); c.touch(200f, 300f); c.tap("Beklemeden indir"); c.closed("Zembil indiriyor: En iyi")
-    }
-
-    @Test fun `okunamayan baglanti hatasini gosterir`() {
+    @Test fun `okunamayan baglanti pencere acmadan listede kalir`() {
         broken = true
-        val c = press(url("/p/3-0")); c.waitFor(ErrorKind.LOGIN_REQUIRED.message); c.get().shot("sec-hata")
-        broken = false; c.tap("Yeniden dene"); c.waitFor("Hangileri insin?")
+        val c = press(url("/p/3-0")); c.closed("Zembil: ${ErrorKind.LOGIN_REQUIRED.message}"); assertTrue(c.nodes().isEmpty())
+        assertEquals(listOf(url("/p/3-0")), c.get().bulk.items.value.map { it.url })
     }
 
     @Test fun `birden cok baglanti birlikte secilir`() {

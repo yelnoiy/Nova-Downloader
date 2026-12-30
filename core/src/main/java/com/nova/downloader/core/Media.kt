@@ -96,7 +96,9 @@ data class MediaAnalysis(
     /** Sayfada oynatıcı izi var ama video adresi HTML'de yok; sayfa çalıştırılırsa bulunabilir. */
     val maybeVideo: Boolean = false,
     /** Yalnızca ad ve kapak biliniyor; kaliteler arkada okunuyor. */
-    val pending: Boolean = false
+    val pending: Boolean = false,
+    /** Görseller gönderiden değil, sayfanın bütününden toplandı; aralarında ilgisiz resimler olabilir. */
+    val loose: Boolean = false
 )
 
 /** Bir sitenin bağlantısını tanıyıp medya listesine çevirir. */
@@ -111,6 +113,8 @@ interface PlatformAdapter {
     /** Büyük değer önce denenir. */
     val priority: Int get() = 0
     fun matches(url: String): Boolean
+    /** Bu adresi yalnızca bu adaptör okur; bulamazsa sayfadaki ilgisiz resimler sonuç gibi gösterilmez. */
+    val exclusive: Boolean get() = false
     /** Otomatik okuma olmazsa dahili tarayıcıda açılacak adres. */
     fun browserUrl(url: String): String = url
     /** Medya bulunamazsa null döner ve sıradaki yöntem denenir. */

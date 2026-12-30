@@ -13,6 +13,7 @@ import com.nova.downloader.core.SubtitleTrack
 import com.nova.downloader.core.Transport
 import com.nova.downloader.core.Urls
 import com.nova.downloader.core.VideoSource
+import com.nova.downloader.core.YoutubePosts
 import com.nova.downloader.engine.CookieFile
 import com.nova.downloader.engine.InfoCache
 import com.nova.downloader.engine.YtDlp
@@ -31,7 +32,7 @@ class VideoSiteAdapter(
 ) : PlatformAdapter {
     override val section = Section.VIDEO
     /** Alan adı listesi boşsa her adresi dener (genel yöntem). */
-    override fun matches(url: String) = domains.isEmpty() || Urls.hostIs(url, *domains.toTypedArray())
+    override fun matches(url: String) = domains.isEmpty() || Urls.hostIs(url, *domains.toTypedArray()) && !(id == "youtube" && YoutubePosts.id(url) != null)
 
     override suspend fun preview(url: String): MediaAnalysis? {
         if (oembed == null || fetcher == null) return null
@@ -80,8 +81,8 @@ class VideoSiteAdapter(
             videos = listOf(VideoSource("ana", url, title, Transport.YTDLP, Manifests.upTo(portrait), hasAudioOnly = true, headers = headers))
         )
 
-        fun all(yt: YtDlp, cookies: CookieFile, infos: InfoCache, fetcher: PageFetcher, ig: InstagramReader) = listOf<PlatformAdapter>(
-            VideoSiteAdapter("youtube", "YouTube", listOf("youtube.com", "youtu.be"), yt, cookies, infos, oembed = "https://www.youtube.com/oembed?format=json&url=", fetcher = fetcher),
+        fun all(yt: YtDlp, cookies: CookieFile, infos: InfoCache, fetcher: PageFetcher, ig: InstagramReader): List<PlatformAdapter> = VideoSiteAdapter("youtube", "YouTube", listOf("youtube.com", "youtu.be"), yt, cookies, infos, oembed = "https://www.youtube.com/oembed?format=json&url=", fetcher = fetcher).let { tube -> listOf(
+            tube, YoutubePostAdapter(fetcher, tube),
             ArchiveAdapter(fetcher),
             InstagramAdapter(ig, Section.VIDEO, VideoSiteAdapter("instagram-ytdlp", "Instagram", listOf("instagram.com"), yt, cookies, infos)),
             VideoSiteAdapter("tiktok", "TikTok", listOf("tiktok.com"), yt, cookies, infos, oembed = "https://www.tiktok.com/oembed?url=", fetcher = fetcher),
@@ -93,7 +94,7 @@ class VideoSiteAdapter(
             VideoSiteAdapter("twitch", "Twitch", listOf("twitch.tv"), yt, cookies, infos),
             VideoSiteAdapter("pinterest-video", "Pinterest", listOf("pinterest.com", "pin.it"), yt, cookies, infos),
             VideoSiteAdapter("genel", "Diğer siteler", emptyList(), yt, cookies, infos, priority = -1)
-        )
+        ) }
     }
 }
 

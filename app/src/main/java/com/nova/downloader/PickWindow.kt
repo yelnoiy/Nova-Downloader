@@ -14,7 +14,6 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -29,10 +28,12 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.core.app.NotificationManagerCompat
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.nova.downloader.core.*
 import com.nova.downloader.engine.DownloadManager
+import com.nova.downloader.engine.Notices
 import com.nova.downloader.ui.*
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -48,8 +49,8 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
-/** [media] ve [error] boşsa bağlantıya hâlâ bakılıyordur. [done]: indirme başladı, pencere bu sözle kapanır. */
-data class PickState(val media: List<MediaAnalysis> = emptyList(), val error: String? = null, val done: String? = null)
+/** [media] boşsa bağlantıya hâlâ bakılıyordur. [done]: iş bitti, bu sözle kapanılır. */
+data class PickState(val media: List<MediaAnalysis> = emptyList(), val done: Word? = null)
 
 /** Penceredeki tek kutu: [post] sıralı gönderinin [at] sıralı fotoğrafı ya da videosu. */
 data class PickTile(val post: Int, val at: Int, val video: Boolean)
@@ -58,33 +59,42 @@ fun tiles(media: List<MediaAnalysis>): List<PickTile> = media.flatMapIndexed { p
 
 /** Bu sitelerde seçilecek fotoğraf olmaz; bağlantı pencere açılmadan iner. */
 private val videoOnly = arrayOf("youtube.com", "youtu.be", "vimeo.com", "dailymotion.com", "dai.ly", "twitch.tv")
-internal fun mayHavePhotos(urls: List<String>) = urls.any { !Urls.hostIs(it, *videoOnly) }
+internal fun mayHavePhotos(urls: List<String>) = urls.any { !Urls.hostIs(it, *videoOnly) || YoutubePosts.id(it) != null }
 
-/** Kısayolun seçim penceresi. Bağlantı burada, pencere açıkken okunur; onaylanmadan listeye ve kuyruğa bir şey girmez. */
+/** Kısayolun seçim penceresi. Bağlantı burada, pencere açılmadan okunur; birden çok fotoğraf çıkarsa onaylanmadan kuyruğa bir şey girmez. */
 @HiltViewModel
-class PickViewModel @Inject constructor(private val bulk: BulkList, private val manager: DownloadManager, private val repo: SettingsRepository, @ApplicationContext private val context: Context) : ViewModel() {
+class PickViewModel @Inject constructor(private val bulk: BulkList, private val manager: DownloadManager, private val repo: SettingsRepository, private val notices: Notices, @ApplicationContext private val context: Context) : ViewModel() {
     val state = MutableStateFlow<PickState?>(null)
     val settings = repo.settings.stateIn(viewModelScope, SharingStarted.Eagerly, null)
     private var urls = emptyList<String>()
     private var unread = emptyList<String>()
     private var job: Job? = null
+    /** Kuyruğa koyma başladı; artık ikinci kez istenmez. */
+    private var sending = false
 
     fun open(links: List<String>) {
         urls = links; job?.cancel(); state.value = PickState()
         job = viewModelScope.launch {
-            val all = coroutineScope { links.map { u -> async { try { bulk.look(u).let { m -> if (BulkList.count(m) > 0) m to null else null to BulkList.EMPTY } } catch (e: CancellationException) { throw e } catch (e: Exception) { null to Errors.userMessage(Errors.from(e)) } } }.awaitAll() }
+            val all = coroutineScope { links.map { u -> async { try { bulk.look(u).let { m -> if (BulkList.count(m) > 0) BulkList.lead(m) to null else null to BulkList.EMPTY } } catch (e: CancellationException) { throw e } catch (e: Exception) { null to Errors.userMessage(Errors.from(e)) } } }.awaitAll() }
             val media = all.mapNotNull { it.first }
             unread = links.filterIndexed { i, _ -> all[i].first == null }
-            if (media.isEmpty()) state.value = PickState(error = all.firstNotNullOf { it.second })
+            if (media.isEmpty()) fail(links.mapIndexed { i, u -> u to all[i].second!! })
             else if (media.sumOf { it.images.size } > 1) state.value = PickState(media)
             else enqueue(media, tiles(media), true)
         }
     }
 
-    fun retry() = open(urls)
+    /** Okunamayan bağlantı pencere açmaz: nedeni bildirilir, bağlantı Toplu link listesinde durur. */
+    private suspend fun fail(all: List<Pair<String, String>>) {
+        val told = NotificationManagerCompat.from(context).areNotificationsEnabled()
+        bulk.add(urls)
+        if (told) all.forEach { (u, why) -> notices.unread(u, why) }
+        state.value = PickState(done = Word("Zembil: ${all[0].second}", !told))
+    }
 
     /** Bakılmasını beklemeden, ayar kapalıymış gibi indirir. */
     fun skip() {
+        if (sending || state.value?.done != null) return
         job?.cancel()
         job = viewModelScope.launch { state.value = PickState(done = bulk.quickly(context, urls, repo.settings.first().quickQuality)) }
     }
@@ -97,12 +107,13 @@ class PickViewModel @Inject constructor(private val bulk: BulkList, private val 
 
     /** Fotoğraf seçtirmeyen dosya bağlantıları ve okunamayanlar seçimle birlikte yola çıkar; okunamayan, hatasıyla Toplu link listesinde kalır. */
     private suspend fun enqueue(media: List<MediaAnalysis>, picked: List<PickTile>, all: Boolean) {
+        sending = true
         val s = repo.settings.first()
         val wanted = media.flatMapIndexed { p, m -> picked.filter { it.post == p }.let { t -> BulkList.entities(m, s.quickQuality, s, t.filter { !it.video }.map { it.at }, t.filter { it.video }.map { it.at }) } }
         val here = manager.twins(wanted).count { it != null }
         manager.enqueue(wanted)
         if (unread.isNotEmpty()) bulk.quickly(context, unread, s.quickQuality)
-        state.value = PickState(done = "Zembil indiriyor: " + (if (all) s.quickQuality.label else counts(picked)) + if (here > 0) " (${if (here == wanted.size) "klasöründe zaten vardı" else "$here tanesi klasöründe zaten vardı"})" else "")
+        state.value = PickState(done = Word("Zembil indiriyor: " + (if (all) s.quickQuality.label else counts(picked)) + if (here > 0) " (${if (here == wanted.size) "klasöründe zaten vardı" else "$here tanesi klasöründe zaten vardı"})" else ""))
     }
 }
 
@@ -110,23 +121,14 @@ private fun counts(t: List<PickTile>) = listOf(t.count { !it.video } to "fotoğr
 
 /** Bulunulan uygulamanın üstünde, ekranın altında açılan küçük pencere. */
 @Composable
-fun PickWindow(state: PickState, onClose: () -> Unit, onSkip: () -> Unit, onRetry: () -> Unit, onSend: (List<PickTile>) -> Unit) {
+fun PickWindow(media: List<MediaAnalysis>, onClose: () -> Unit, onSend: (List<PickTile>) -> Unit) {
     val shown = remember { MutableTransitionState(false).apply { targetState = true } }
     Box(Modifier.fillMaxSize(), Alignment.BottomCenter) {
         AnimatedVisibility(shown, Modifier.matchParentSize(), enter = fadeIn()) { Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = .55f)).clickable(null, null, onClickLabel = "Kapat", onClick = onClose)) }
         AnimatedVisibility(shown, Modifier.safeDrawingPadding().padding(12.dp), enter = fadeIn() + slideInVertically { it / 3 }) {
             Column(Modifier.widthIn(max = 480.dp).fillMaxWidth().heightIn(max = 580.dp).clip(CardShape).background(nova.surface).then(if (LocalGlass.current) Modifier.glassRim(CardShape, if (nova.dark) .22f else .95f, .05f) else Modifier)
                 .pointerInput(Unit) { detectTapGestures { } }.padding(16.dp), Arrangement.spacedBy(12.dp)) {
-                if (state.media.isNotEmpty()) Picker(state.media, onClose, onSend)
-                else if (state.error != null) {
-                    Notice(state.error)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { GhostButton("Kapat", onClose, Modifier.weight(1f)); GhostButton("Yeniden dene", onRetry, Modifier.weight(1f), NovaIcons.Refresh) }
-                } else {
-                    Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), Arrangement.spacedBy(14.dp, Alignment.CenterHorizontally), Alignment.CenterVertically) {
-                        CircularProgressIndicator(Modifier.size(24.dp), nova.accentText, 3.dp); Text("Bağlantıya bakılıyor", style = MaterialTheme.typography.bodyLarge, color = nova.text)
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { GhostButton("Vazgeç", onClose); GhostButton("Beklemeden indir", onSkip, Modifier.weight(1f), NovaIcons.Download) }
-                }
+                Picker(media, onClose, onSend)
             }
         }
     }

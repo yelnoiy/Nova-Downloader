@@ -230,6 +230,25 @@ class AdaptersTest {
         assertSame(ok, insta(Section.VIDEO, fallback { ok }).analyze("https://www.instagram.com/reel/yok/"))
     }
 
+    @Test fun `youtube gonderisi`() = runBlocking {
+        fun thumbs(n: String) = """{"image":{"thumbnails":[{"url":"https://yt3.ggpht.com/$n=s288-c-fcrop64=1,00000000ffffffff-rw-nd-v1","width":288,"height":288},{"url":"https://yt3.ggpht.com/$n=s640-c-fcrop64=1,00000000ffffffff-rw-nd-v1","width":640,"height":640},{"url":"https://yt3.ggpht.com/$n=s1000-c-fcrop64=1,00000000ffffffff-rw-nd-v1","width":1000,"height":1000}]}}"""
+        fun post(id: String, extra: String) = """{"backstagePostRenderer":{"postId":"$id","authorText":{"runs":[{"text":"Kanal"}]},"contentText":{"runs":[{"text":"Yeni "},{"text":"video\nikinci satır"}]}$extra}}"""
+        fun page(id: String, json: String) { pages["/post/$id"] = "<script>var ytInitialData = {\"contents\":[$json]};</script>" }
+        val (a, b, c, d) = listOf("UgkxAAAAAAAAAA", "UgkxBBBBBBBBBB", "UgkxCCCCCCCCCC", "UgkxDDDDDDDDDD")
+        page(a, post("UgkxBASKA00000", "") + "," + post(a, ""","backstageAttachment":{"postMultiImageRenderer":{"images":[{"backstageImageRenderer":${thumbs("x")}},{"backstageImageRenderer":${thumbs("y")}}]}}"""))
+        page(b, post(b, ""","backstageAttachment":{"videoRenderer":{"videoId":"v1"}}""")); page(c, post(c, ""))
+        page(d, """{"sharedPostRenderer":{"postId":"$d","originalPost":${post("UgkxASIL000000", ""","backstageAttachment":{"backstageImageRenderer":${thumbs("z")}}""")}}}""")
+        var asked: String? = null; val clip = MediaAnalysis("u", MediaKind.VIDEO, "t", "YouTube")
+        val site = YoutubePostAdapter(f, object : PlatformAdapter { override val id = "v"; override val displayName = "v"; override val section = Section.VIDEO; override fun matches(url: String) = true; override suspend fun analyze(url: String) = clip.also { asked = url } }, base)
+        val m = site.analyze("https://youtube.com/post/$a?si=x")!!
+        assertEquals(listOf("https://yt3.ggpht.com/x=s0", "https://yt3.ggpht.com/y=s0"), m.images.map { it.url }); assertTrue("=s640" in m.images[0].thumbUrl)
+        assertEquals(MediaKind.GALLERY, m.kind); assertEquals("Yeni video", m.title); assertEquals("Kanal", m.author); assertEquals("SOCS=CAI", seen[0].getHeader("Cookie"))
+        assertSame(clip, site.analyze("https://www.youtube.com/@kanal/community?lb=$b")); assertEquals("https://www.youtube.com/watch?v=v1", asked)
+        assertEquals("https://yt3.ggpht.com/z=s0", site.analyze("https://m.youtube.com/post/$d")!!.images.single().url)
+        try { site.analyze("https://www.youtube.com/post/$c"); fail() } catch (e: NovaException) { assertEquals(ErrorKind.NO_MEDIA, e.kind) }
+        assertFalse(site.matches("https://www.youtube.com/watch?v=abc")); assertFalse(site.matches("https://example.com/post/$a"))
+    }
+
     @Test fun `drm ve bos yanit`() {
         for ((json, kind) in listOf("""{"title":"a","formats":[{"has_drm":true,"vcodec":"avc1","height":1}]}""" to ErrorKind.DRM, """{"title":"a","formats":[]}""" to ErrorKind.UNSUPPORTED, "" to ErrorKind.UNSUPPORTED))
             try { YtInfo.parse(json, "https://a.com", null); fail() } catch (e: NovaException) { assertEquals(kind, e.kind) }

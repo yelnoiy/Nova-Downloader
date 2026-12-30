@@ -184,6 +184,8 @@ private fun NovaRoot(vm: MainViewModel) {
     val full = current in fullScreens
     val tray by vm.tray.collectAsStateWithLifecycle()
     val live by vm.live.collectAsStateWithLifecycle()
+    val prefs by vm.settings.collectAsStateWithLifecycle()
+    val bar = prefs?.trayBar != false
     val waiting by vm.waiting.collectAsStateWithLifecycle()
     // Video ve görsel araması ana sayfanın altındadır.
     val section = if (current == "video" || current == "gorsel" || current == "liste" || current == "duzenle") "ana" else if (current == "kilitli") "indirmeler" else current
@@ -234,13 +236,13 @@ private fun NovaRoot(vm: MainViewModel) {
                             composable("gorsel-ac") { Showing.viewer?.let { ViewerScreen(it) { nav.popBackStack() } } }
                         }
                     }
-                    if (full && !bare) TrayBar(tray, live, vm::traySeen, { nav.tab("indirmeler") })
+                    if (full && !bare) TrayBar(tray, live, vm::traySeen, { nav.tab("indirmeler") }, shown = bar)
                 }
             }
         }
         if (!full) Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().onSizeChanged { barHeight = with(density) { it.height.toDp() } }
             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal)).padding(start = if (wide) 96.dp else 0.dp)) {
-            TrayBar(tray, live, vm::traySeen, { nav.tab("indirmeler") }, backdrop)
+            TrayBar(tray, live, vm::traySeen, { nav.tab("indirmeler") }, backdrop, bar)
             if (!wide && keyboard == 0.dp) NavBar(section, badge, backdrop, open)
         }
     }

@@ -75,7 +75,11 @@ data class NovaSettings(
     val pickPhotos: Boolean = false,
     val extras: Extras = Extras(),
     /** İndirmeden önce kayıt klasöründe aynı dosya aranır. */
-    val warnTwin: Boolean = true
+    val warnTwin: Boolean = true,
+    /** Kısayollarla indirirken ekranın altında çıkan kısa yazılar. Sorun bildirenler her zaman görünür. */
+    val popups: Boolean = true,
+    /** Uygulamanın altındaki "iniyor / indirildi" çubuğu. */
+    val trayBar: Boolean = true
 ) {
     /** Bu türün kaydedileceği seçili klasör; boşsa İndirilenler/Zembil. */
     fun folderFor(kind: MediaKind) = if (kind == MediaKind.IMAGE || kind == MediaKind.GALLERY) imageFolderUri.ifEmpty { folderUri } else folderUri

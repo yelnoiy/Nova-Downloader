@@ -12,16 +12,18 @@ Adı, eskiden pencereden iple sarkıtılan hasır sepetten gelir. 2.0 öncesinde
 - **Toplu link:** Fotoğraf ve video bağlantılarını karışık ekleyip hepsini tek seferde indirme.
 - **Paylaş, hemen insin:** Paylaş menüsündeki "Zembil ile hemen indir", uygulamayı açmadan ayardaki kaliteyle indirir.
 - **Oynatma listesi:** YouTube listesinin tamamı açılır (en çok 500 video), istenenler işaretlenip indirilir.
+- **YouTube gönderileri:** Kanalların topluluk gönderilerindeki fotoğraflar özgün boyutuyla iner; gönderiye eklenen video da açılır.
 - **Müzik bilgisi:** MP3 dosyalarına kapak, parça ve sanatçı adı yazılır.
 - **Altyazı dili:** Ayarda seçilen dil videoda varsa altyazı dosyası da kendiliğinden iner.
 - **Kısmi indirme:** Çubuk sürüklenerek ya da süre yazılarak videonun yalnızca o kısmı indirilir. Görüntü yeniden işlenmediği için bölüm birkaç saniye erken başlayabilir.
+- **Kısa yazılar:** Kısayollarla indirirken altta çıkan yazılar ve uygulamanın altındaki indirme çubuğu ayarlardan ayrı ayrı kapatılır.
 - **Klasörde var uyarısı:** İndirmeden önce seçilen klasöre bakılır; aynı dosya duruyorsa haber verilir. İndirme geçmişi kullanılmaz.
 - **Sponsorları atla:** YouTube videolarındaki sponsor, kendi reklamı, giriş ve kapanış gibi bölümler kesilir. Veriler [SponsorBlock](https://sponsor.ajay.app) topluluğundan gelir (CC BY-NC-SA 4.0).
 - **Dosyanın içine gömme:** Kapak fotoğrafı, ad ve kaynak adresi, bölüm başlıkları, altyazı.
 - **Önizleme:** Seçilen kısım indirilmeden, döngüyle izlenir. Görüntü ile sesi ayrı veren sitelerde ikisi birlikte oynatılır.
 - **Düzenleme:** Telefondaki video ve sesler için kesme, birleştirme, döndürme, aynalama, kenar kırpma, 9:16 / 1:1 / 4:5 / 16:9 oran, hız, tersten oynatma, ses düzeyi, müzik ekleme, GIF, kareyi fotoğraf kaydetme, MP4/MKV/WebM/MP3/M4A/WAV/FLAC çevirme ve altyazı gömme. Ana sayfadan ve kitaplıktan açılır.
 - **Dönüştürme:** Telefondaki bir video MP3'e çevrilir ya da seçilen boyuta küçültülür; ana sayfadan da kitaplıktan da başlatılır. Asıl dosya yerinde kalır ve internet gerekmez.
-- **Kısayollar:** Bildirim paneli düğmesi ve ana ekran widget'ı, kopyalanan bağlantıyı uygulamayı açmadan indirir. Ayarda açılırsa, birden fazla fotoğraf olduğunda küçük bir pencerede hangilerinin ineceğini sorar. Tek fotoğraf ve video sormadan iner.
+- **Kısayollar:** Bildirim paneli düğmesi ve ana ekran widget'ı, kopyalanan bağlantıyı uygulamayı açmadan indirir. Ayarda açılırsa, birden fazla fotoğraf olduğunda küçük bir pencerede hangilerinin ineceğini sorar. Tek fotoğraf ve video sormadan iner; o pencere hiç açılmaz.
 - **Renkler:** Beş hazır renk; Android 12 ve üstünde duvar kâğıdına uyan renk.
 - **Kilitli klasör:** Seçilen dosyalar uygulamanın özel alanına taşınır, parmak izi ya da ekran kilidiyle açılır. Uygulama kaldırılırsa bu dosyalar da silinir.
 - **İndirme motoru:** Çok bağlantı, HTTP Range, kaldığı yerden devam, kuyruk, öncelik, hız sınırı, yeniden deneme.
@@ -40,7 +42,7 @@ Motor, analiz, adaptörler, güncelleyici ve ekranlar otomatik testlerden geçer
 - Parmak izi penceresi.
 - Bildirim paneli düğmesinin ve widget'ın gerçek telefonda eklenmesi ve çalışması; duvar kâğıdından renk alma.
 - Dönüştürmenin telefondaki hızı ve ısınma. Dönüştürme ve bölüm indirme bilgisayardaki FFmpeg ve yt-dlp ile denendi (`NOVA_FFMPEG` ve `NOVA_KESIT` ile `ConverterTest`).
-- Düzenleme ekranı, seçilen kısmın önizlemesi ve kısmi indirme çubuğu; klasörde var uyarısı, sponsor atlama ve dosyanın içine gömme: derlendi ama testleri çalıştırılmadı ve telefonda denenmedi.
+- Düzenleme ekranı, seçilen kısmın önizlemesi ve kısmi indirme çubuğu; YouTube gönderileri; klasörde var uyarısı, sponsor atlama ve dosyanın içine gömme: derlendi ama testleri çalıştırılmadı ve telefonda denenmedi.
 - Android 13 ve üstünde camın kenarlarındaki bükülme ile kaydırırken bulanıklığın akıcılığı.
 - MP3 kapağının müzik uygulamalarında görünmesi (etiket, dosya üzerinde ayrı bir okuyucuyla denetlendi).
 

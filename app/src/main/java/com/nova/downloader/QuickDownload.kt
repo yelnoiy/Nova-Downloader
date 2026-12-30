@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Color
 import android.os.Bundle
+import android.os.SystemClock
 import android.view.MotionEvent
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -46,6 +47,9 @@ internal fun ComponentActivity.openPlaylist(urls: List<String>): Boolean {
     finish(); return true
 }
 
+/** Ekranın altında kısaca görünecek söz. [problem]: kısa yazılar kapalı olsa da gösterilir, çünkü nedeni başka yerde yazmaz. */
+data class Word(val text: String, val problem: Boolean = false)
+
 /** Uygulamayı açmadan, ayardaki kaliteyle indirmeye başlayan görünmez pencereler. */
 abstract class InstantActivity : ComponentActivity() {
     @Inject lateinit var bulk: BulkList
@@ -57,25 +61,28 @@ abstract class InstantActivity : ComponentActivity() {
         if (openPlaylist(urls)) return
         lifecycleScope.launch {
             val s = settings.settings.first()
-            if (s.pickPhotos && mayHavePhotos(urls) && ask(urls)) return@launch
-            leave(if (urls.isEmpty()) missing else bulk.quickly(applicationContext, urls, s.quickQuality, again))
+            if (s.pickPhotos && mayHavePhotos(urls) && ask(urls, s.popups)) return@launch
+            leave(if (urls.isEmpty()) Word(missing, true) else bulk.quickly(applicationContext, urls, s.quickQuality, again))
         }
     }
 
     /** true: indirilecekler ekranda seçtirilecek. */
-    protected open fun ask(urls: List<String>) = false
+    protected open fun ask(urls: List<String>, popups: Boolean) = false
 
-    protected fun leave(message: String) { Toast.makeText(applicationContext, message, Toast.LENGTH_LONG).show(); finish() }
+    protected suspend fun leave(word: Word) {
+        if (word.problem || settings.settings.first().popups) Toast.makeText(applicationContext, word.text, Toast.LENGTH_LONG).show()
+        finish()
+    }
 }
 
 /**
  * Bağlantıları arka planda indirtir ve ekranda gösterilecek sözü döndürür. Klasörde zaten duran dosya inmez, bildirimle haber verilir;
  * bildirimler kapalıysa kullanıcı nedenini göremeyeceği için yine iner.
  */
-internal suspend fun BulkList.quickly(c: Context, urls: List<String>, quality: BulkQuality, again: Boolean = false): String {
-    if (!quick(urls, quality, !again && NotificationManagerCompat.from(c).areNotificationsEnabled())) return "Zembil: toplu liste dolu, önce listeyi boşalt"
+internal suspend fun BulkList.quickly(c: Context, urls: List<String>, quality: BulkQuality, again: Boolean = false): Word {
+    if (!quick(urls, quality, !again && NotificationManagerCompat.from(c).areNotificationsEnabled())) return Word("Zembil: toplu liste dolu, önce listeyi boşalt", true)
     QuickWorker.start(c)
-    return "Zembil indiriyor: ${quality.label}"
+    return Word("Zembil indiriyor: ${quality.label}")
 }
 
 /** Paylaş menüsündeki "Zembil ile hemen indir". */
@@ -94,8 +101,8 @@ class QuickDownloadActivity : InstantActivity() {
 class PasteActivity : InstantActivity() {
     private val picker: PickViewModel by viewModels()
     private var read = false
-
     private var shown = false
+    private var since = 0L
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -103,19 +110,21 @@ class PasteActivity : InstantActivity() {
         if (picker.state.value != null) { read = true; follow() }
     }
 
-    override fun ask(urls: List<String>): Boolean {
-        Toast.makeText(applicationContext, "Zembil bağlantıya bakıyor", Toast.LENGTH_SHORT).show()
+    override fun ask(urls: List<String>, popups: Boolean): Boolean {
+        if (popups) Toast.makeText(applicationContext, "Zembil bağlantıya bakıyor", Toast.LENGTH_SHORT).show()
         picker.open(urls); follow(); return true
     }
 
-    /** Pencere ancak seçilecek birden çok fotoğraf varsa görünür; tek fotoğraf ve video sormadan iner. */
+    /** Pencere ancak seçilecek birden çok fotoğraf varsa görünür; tek fotoğraf ve video sormadan iner, hata da pencere açmaz. */
     private fun follow() {
-        onBackPressedDispatcher.addCallback(this) { if (shown) finish() else show() }
-        lifecycleScope.launch { picker.state.filterNotNull().collect { s -> if (s.done != null) leave(s.done) else if (s.media.isNotEmpty() || s.error != null) show() } }
+        since = SystemClock.elapsedRealtime()
+        // Bakılırken geri basılırsa telefon hemen bırakılır, indirme arkada sürer.
+        onBackPressedDispatcher.addCallback(this) { if (shown) finish() else picker.skip() }
+        lifecycleScope.launch { picker.state.filterNotNull().collect { s -> if (s.done != null) leave(s.done) else if (s.media.isNotEmpty()) show() } }
     }
 
-    // Bağlantıya bakılırken görünmez pencere dokunuşu alttaki uygulamaya geçirmez; neyin beklendiği o zaman gösterilir.
-    override fun onTouchEvent(event: MotionEvent): Boolean { if (picker.state.value?.done == null && picker.state.value != null) show(); return super.onTouchEvent(event) }
+    // Görünmez pencere dokunuşu alttaki uygulamaya geçirmez. Yavaş sitede telefon donmuş gibi kalmasın diye bir süre sonra beklemekten vazgeçilir.
+    override fun onTouchEvent(event: MotionEvent): Boolean { if (!shown && picker.state.value != null && SystemClock.elapsedRealtime() - since > PATIENCE_MS) picker.skip(); return super.onTouchEvent(event) }
 
     private fun show() {
         if (shown) return
@@ -124,7 +133,7 @@ class PasteActivity : InstantActivity() {
         setContent {
             val s by picker.settings.collectAsStateWithLifecycle()
             val state by picker.state.collectAsStateWithLifecycle()
-            s?.let { NovaTheme(it.theme, it.glass, it.accent) { state?.takeIf { p -> p.done == null }?.let { p -> PickWindow(p, ::finish, picker::skip, picker::retry, picker::send) } } }
+            s?.let { NovaTheme(it.theme, it.glass, it.accent) { state?.media?.takeIf { m -> m.isNotEmpty() }?.let { m -> PickWindow(m, ::finish, picker::send) } } }
         }
     }
 
@@ -145,6 +154,8 @@ class PasteActivity : InstantActivity() {
         read = true
         start(Clipboard.text(this), "Panoda bağlantı yok. Önce indireceğin bağlantıyı kopyala.")
     }
+
+    private companion object { const val PATIENCE_MS = 6_000L }
 }
 
 /** İndirilmesi istenen bağlantıları uygulama ekranda değilken de okuyup kuyruğa koyar. */

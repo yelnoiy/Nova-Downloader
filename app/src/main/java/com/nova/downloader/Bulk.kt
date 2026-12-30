@@ -6,6 +6,7 @@ import com.nova.downloader.analyzer.ImageProbe
 import com.nova.downloader.core.AudioFormat
 import com.nova.downloader.core.BulkQuality
 import com.nova.downloader.core.Errors
+import com.nova.downloader.core.ImageItem
 import com.nova.downloader.core.MediaAnalysis
 import com.nova.downloader.core.MediaKind
 import com.nova.downloader.core.NovaSettings
@@ -150,7 +151,8 @@ class BulkList @Inject constructor(private val session: AnalysisSession, private
     private suspend fun pick(m: MediaAnalysis, known: Boolean): MediaAnalysis {
         val videos = m.videos.filter { !it.live }
         return when {
-            known -> m.copy(videos = videos)
+            // Gönderiyi genel yöntem okuduysa resimler sayfanındır, gönderinin değil.
+            known -> m.copy(videos = videos, images = if (m.loose) emptyList() else m.images)
             videos.isNotEmpty() -> m.copy(videos = videos.take(1), images = emptyList())
             m.file != null -> m
             else -> m.copy(videos = emptyList(), images = large(m))
@@ -188,6 +190,17 @@ class BulkList @Inject constructor(private val session: AnalysisSession, private
         const val EMPTY = "Burada indirilebilecek bir şey bulunamadı."
         private const val SMALL = 200
         private const val PER_PAGE = 200
+
+        private val SIZE = Regex("[-_]\\d{2,4}x\\d{2,4}(?=\\.\\w+(?:\\?|$))|[?&](?:w|h|width|height|q|quality|resize|fit|size)=[^&]*")
+
+        /** Sayfada tek bir asıl fotoğraf varsa yalnızca o: aynı resmin başka boyları ve yanındaki belirgin küçük resimler sayılmaz. */
+        fun lead(m: MediaAnalysis): MediaAnalysis {
+            if (!m.loose || m.images.size < 2) return m
+            fun area(i: ImageItem) = i.width?.let { w -> i.height?.let { h -> w.toLong() * h } }
+            val most = m.images.mapNotNull(::area).maxOrNull() ?: return m
+            val main = m.images.filter { i -> area(i).let { it == null || it * 4 >= most } }.groupBy { SIZE.replace(it.url, "") }.values.map { g -> g.maxBy { area(it) ?: 0L } }
+            return if (main.size == 1) m.copy(images = main) else m
+        }
 
         fun count(m: MediaAnalysis) = m.images.size + m.videos.size + if (m.file != null) 1 else 0
 

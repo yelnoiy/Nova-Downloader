@@ -151,7 +151,7 @@ class ScreensTest {
         rule.onNodeWithContentDescription("Bitiş").performTextReplacement("1234"); rule.mainClock.advanceTimeBy(500); save("bolum")
         rule.onNodeWithText("Bölümü indir").performClick(); assertEquals(com.nova.downloader.engine.Clip(750, 754), c!!.clip)
     }
-    @Test @Config(qualifiers = "w400dp-h4200dp-xhdpi") fun `yeni ayarlar`() {
+    @Test @Config(qualifiers = "w400dp-h4500dp-xhdpi") fun `yeni ayarlar`() {
         var s = NovaSettings(); val asked = mutableListOf<String>()
         show("ayarlar-yeni") { SettingsScreen(s, { f -> s = f(s) }, storage, {}, {}, {}, {}, "2.2.0", true, UpdateState.Idle, {}, {}, {}, "", false, {}, null, {}, {}, { asked += "panel" }, { asked += "widget" }) }
         rule.onNodeWithText("Bildirim paneline ekle").performClick(); rule.onNodeWithText("Ana ekrana widget ekle").performClick(); assertEquals(listOf("panel", "widget"), asked)

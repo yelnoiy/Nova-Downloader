@@ -142,6 +142,8 @@ fun SettingsScreen(
                 Choices(com.nova.downloader.core.SubtitleLang.entries.map { it to it.label }, s.subtitle) { v -> set { it.copy(subtitle = v) } }
                 Text("Videoda bu dil varsa altyazı dosyası da iner. Kendi altyazısı yoksa sitenin otomatik altyazısı alınır.", style = MaterialTheme.typography.bodySmall, color = nova.muted)
                 SwitchRow("Bitince bildir", null, s.notifyDone) { v -> set { it.copy(notifyDone = v) } }
+                SwitchRow("Alttaki kısa yazılar", "Kısayollarla indirirken çıkan \"Zembil indiriyor\" gibi yazılar. Kapatırsan yalnızca bir sorun olunca çıkar.", s.popups) { v -> set { it.copy(popups = v) } }
+                SwitchRow("İndirme çubuğu", "Uygulamanın altında açılan iniyor ve indirildi çubuğu. Kapatırsan indirmeleri Kitaplık'tan izlersin.", s.trayBar) { v -> set { it.copy(trayBar = v) } }
             }
         }
         item {

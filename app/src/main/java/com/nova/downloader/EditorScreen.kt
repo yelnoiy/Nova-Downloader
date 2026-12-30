@@ -50,20 +50,23 @@ import com.nova.downloader.engine.Turn
 import com.nova.downloader.ui.*
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import javax.inject.Inject
 
 @HiltViewModel
-class EditorViewModel @Inject constructor(private val manager: DownloadManager) : ViewModel() {
+class EditorViewModel @Inject constructor(private val manager: DownloadManager, private val repo: com.nova.downloader.core.SettingsRepository) : ViewModel() {
+    /** Kare kaydedilince düzenleyici açık kalır; [told] kısa yazılar açıksa çağrılır. */
+    fun frame(d: DownloadEntity, o: EditOptions, told: () -> Unit) = save(d, o) { viewModelScope.launch { if (repo.settings.first().popups) told() } }
     fun save(d: DownloadEntity, o: EditOptions, done: () -> Unit) { viewModelScope.launch { manager.enqueue(listOf(Requests.edit(d, o))); done() } }
 }
 
 @Composable
 fun EditorRoute(d: DownloadEntity, onBack: () -> Unit, onQueued: () -> Unit, vm: EditorViewModel = hiltViewModel()) {
     val context = LocalContext.current
-    EditorScreen(d, onBack, { vm.save(d, it) { Toast.makeText(context, "Kare kaydediliyor", Toast.LENGTH_SHORT).show() } }) { vm.save(d, it, onQueued) }
+    EditorScreen(d, onBack, { vm.frame(d, it) { Toast.makeText(context, "Kare kaydediliyor", Toast.LENGTH_SHORT).show() } }) { vm.save(d, it, onQueued) }
 }
 
 private enum class Tool(val label: String, val icon: ImageVector) {

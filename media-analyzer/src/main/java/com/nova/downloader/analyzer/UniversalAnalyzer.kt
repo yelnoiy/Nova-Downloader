@@ -61,6 +61,7 @@ class UniversalAnalyzer @Inject constructor(private val fetcher: PageFetcher, ad
             null
         }
         val special = platforms.filter { it.matches(url) }.sortedByDescending { (if (it.section == prefer) 1000 else 0) + it.priority }
+        special.firstOrNull { it.exclusive }?.let { return it.analyze(url) ?: throw NovaException(ErrorKind.UNSUPPORTED) }
         for (a in special) attempt { a.analyze(url) }?.let { return it }
 
         val generic = attempt { generic(url, prefer) }
@@ -71,7 +72,7 @@ class UniversalAnalyzer @Inject constructor(private val fetcher: PageFetcher, ad
         // Site gönderiyi vermediyse sayfadaki kapak görseli sonuç gibi gösterilmez.
         failure?.takeIf { it.kind == ErrorKind.BLOCKED }?.let { throw it }
         for (a in all.filter { it.priority < 0 && it.matches(url) && special.none { s -> s.section == Section.VIDEO } })
-            attempt { a.analyze(url) }?.let { return it.copy(images = generic?.images.orEmpty()) }
+            attempt { a.analyze(url) }?.let { return it.copy(images = generic?.images.orEmpty(), loose = true) }
         return generic ?: throw failure ?: NovaException(ErrorKind.UNSUPPORTED)
     }
 
@@ -171,7 +172,7 @@ class UniversalAnalyzer @Inject constructor(private val fetcher: PageFetcher, ad
             else -> MediaKind.VIDEO
         }
         MediaAnalysis(url, kind, page.title, Urls.host(url), thumbnail = page.thumbnail, durationSec = streams.mapNotNull { it.first }.maxOrNull(), videos = videos, images = page.images,
-            folder = page.title.takeIf { kind == MediaKind.MOVIE || kind == MediaKind.GALLERY }?.let { Names.sanitize(it) }, maybeVideo = videos.isEmpty() && page.player)
+            folder = page.title.takeIf { kind == MediaKind.MOVIE || kind == MediaKind.GALLERY }?.let { Names.sanitize(it) }, maybeVideo = videos.isEmpty() && page.player, loose = true)
     }
 
     private fun streamSource(id: String, url: String, m: Manifest, headers: Map<String, String>, thumb: String?) = VideoSource(
