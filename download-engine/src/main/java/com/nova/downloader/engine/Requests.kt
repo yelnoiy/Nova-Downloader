@@ -43,7 +43,7 @@ object Requests {
         val kind = when { c.audio != null || m.kind == MediaKind.AUDIO -> MediaKind.AUDIO; c.asMovie -> MediaKind.MOVIE; else -> MediaKind.VIDEO }
         // Doğrudan dosyadan ses ya da bölüm çıkarmak dönüştürme gerektirir; bu iş yt-dlp + FFmpeg'e verilir.
         val direct = c.source.transport == Transport.HTTP && c.audio == null && c.clip == null
-        val size = c.quality?.sizeBytes?.takeIf { c.audio == null && c.clip == null } ?: -1
+        val size = (if (c.container == Container.WEBM && !direct) c.quality?.webmBytes else c.quality?.sizeBytes)?.takeIf { c.audio == null && c.clip == null } ?: -1
         // MP3'e ad ve kapak her zaman yazılır; diğer biçimlerde istenirse.
         val x = s.extras; val song = c.audio == AudioFormat.MP3
         val track = (c.source.track ?: title).takeIf { song || x.tags }; val artist = (c.source.artist ?: m.author).takeIf { song || x.tags }; val cover = (c.source.thumbnail ?: m.thumbnail).takeIf { song || x.cover }
@@ -85,8 +85,7 @@ object Requests {
         val h = Regex("height=(\\d+)").find(sel)?.groupValues?.get(1) ?: return sel
         return when (c.container) {
             Container.WEBM -> "bv*[height=$h][ext=webm]+ba[ext=webm]/b[height=$h][ext=webm]"
-            Container.MKV -> "bv*[height=$h]+ba/b[height=$h]/bv*[height=$h]"
-            Container.MP4 -> sel
+            Container.MKV, Container.MP4 -> sel
         }
     }
 

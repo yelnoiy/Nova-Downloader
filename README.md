@@ -23,9 +23,9 @@ Adı, eskiden pencereden iple sarkıtılan hasır sepetten gelir. 2.0 öncesinde
 - **Önizleme:** Seçilen kısım indirilmeden, döngüyle izlenir. Görüntü ile sesi ayrı veren sitelerde ikisi birlikte oynatılır.
 - **Düzenleme:** Telefondaki video ve sesler için kesme, birleştirme, döndürme, aynalama, kenar kırpma, 9:16 / 1:1 / 4:5 / 16:9 oran, hız, tersten oynatma, ses düzeyi, müzik ekleme, GIF, kareyi fotoğraf kaydetme, MP4/MKV/WebM/MP3/M4A/WAV/FLAC çevirme ve altyazı gömme. Ana sayfadan ve kitaplıktan açılır.
 - **Dönüştürme:** Telefondaki bir video MP3'e çevrilir ya da seçilen boyuta küçültülür; ana sayfadan da kitaplıktan da başlatılır. Asıl dosya yerinde kalır ve internet gerekmez.
-- **Kısayollar:** Bildirim paneli düğmesi ve ana ekran widget'ı, kopyalanan bağlantıyı uygulamayı açmadan indirir. Ayarda açılırsa, birden fazla fotoğraf olduğunda küçük bir pencerede hangilerinin ineceğini sorar. Tek fotoğraf ve video sormadan iner; o pencere hiç açılmaz.
+- **Kısayollar:** Bildirim paneli düğmesi ve ana ekran widget'ı, kopyalanan bağlantıyı uygulamayı açmadan indirir. Ayarda açılırsa, birden fazla fotoğraf olduğunda küçük bir pencerede hangilerinin ineceğini sorar. Tek fotoğraf ve video sormadan iner. Bağlantının okunması uzarsa altta küçük bir kutu görünür; kutunun dışına dokununca telefon hemen bırakılır, okuma arkada sürer ve seçim gerekirse bildirimle sorulur.
 - **Renkler:** Beş hazır renk; Android 12 ve üstünde duvar kâğıdına uyan renk.
-- **Kilitli klasör:** Seçilen dosyalar uygulamanın özel alanına taşınır, parmak izi ya da ekran kilidiyle açılır. Uygulama kaldırılırsa bu dosyalar da silinir.
+- **Kilitli klasör:** Seçilen dosyalar uygulamanın özel alanına taşınır, parmak izi ya da ekran kilidiyle açılır. Videoların kapağı kendi karelerinden gelir, fotoğraf ve videolar arasında kaydırarak geçilir, kategoriler ayarlardan kapatılabilir. Uygulama kaldırılırsa bu dosyalar da silinir.
 - **İndirme motoru:** Çok bağlantı, HTTP Range, kaldığı yerden devam, kuyruk, öncelik, hız sınırı, yeniden deneme.
 - **Kitaplık, oynatıcı, tarayıcı, açık/koyu tema ve tablet düzeni.**
 - **Güncelleme:** Yeni sürümü GitHub'dan bulur, SHA-256 ile doğrular; kurulumu Android onaylatır.
@@ -42,7 +42,8 @@ Motor, analiz, adaptörler, güncelleyici ve ekranlar otomatik testlerden geçer
 - Parmak izi penceresi.
 - Bildirim paneli düğmesinin ve widget'ın gerçek telefonda eklenmesi ve çalışması; duvar kâğıdından renk alma.
 - Dönüştürmenin telefondaki hızı ve ısınma. Dönüştürme ve bölüm indirme bilgisayardaki FFmpeg ve yt-dlp ile denendi (`NOVA_FFMPEG` ve `NOVA_KESIT` ile `ConverterTest`).
-- Düzenleme ekranı, seçilen kısmın önizlemesi ve kısmi indirme çubuğu; YouTube gönderileri; klasörde var uyarısı, sponsor atlama ve dosyanın içine gömme: derlendi ama testleri çalıştırılmadı ve telefonda denenmedi.
+- Düzenleme ekranı, seçilen kısmın önizlemesi ve kısmi indirme çubuğu; YouTube gönderileri; klasörde var uyarısı, sponsor atlama ve dosyanın içine gömme: telefonda denenmedi.
+- Kilitli klasördeki videoların kapağı (gerçek video dosyasıyla) ve seçim bildiriminin telefonda ekranın üstünde belirmesi.
 - Android 13 ve üstünde camın kenarlarındaki bükülme ile kaydırırken bulanıklığın akıcılığı.
 - MP3 kapağının müzik uygulamalarında görünmesi (etiket, dosya üzerinde ayrı bir okuyucuyla denetlendi).
 

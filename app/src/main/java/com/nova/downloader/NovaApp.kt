@@ -60,7 +60,7 @@ class NovaApp : Application(), Configuration.Provider, ImageLoaderFactory {
 
     override val workManagerConfiguration get() = Configuration.Builder().setWorkerFactory(workers).build()
 
-    override fun newImageLoader() = ImageLoader.Builder(this).callFactory { client.get() }.components { add(ImageDecoderDecoder.Factory()) }.build()
+    override fun newImageLoader() = ImageLoader.Builder(this).callFactory { client.get() }.components { add(ImageDecoderDecoder.Factory()); add(LocalCoverFetcher.Key); add(LocalCoverFetcher.Factory) }.build()
 
     override fun onCreate() {
         super.onCreate()

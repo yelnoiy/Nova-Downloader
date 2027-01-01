@@ -29,7 +29,7 @@ class StreamProbe(private val fetcher: PageFetcher) {
             // Kaliteler listede yazıyor; süre için tek alt liste yeter.
             val child = open(resolve(url, m.variants.maxBy { it.bitrate ?: 0 }.uri), headers)?.second ?: return@coroutineScope m
             return@coroutineScope m.copy(live = child.live, durationSec = child.durationSec, qualities = m.qualities.map { q ->
-                q.copy(sizeBytes = if (q.bitrate != null && child.durationSec != null && !child.live) q.bitrate!! / 8 * child.durationSec else null, sizeIsEstimate = true)
+                q.copy(measure = if (child.live) emptyList() else q.measure.map { resolve(url, it) }, sizeBytes = if (q.bitrate != null && child.durationSec != null && !child.live) q.bitrate!! / 8 * child.durationSec else null, sizeIsEstimate = true)
             })
         }
         val read = m.variants.distinctBy { it.uri }.take(MAX_VARIANTS).map { v -> async {
@@ -53,6 +53,15 @@ class StreamProbe(private val fetcher: PageFetcher) {
         val bytes = size.await()
         if (height == null && bytes == null) return@coroutineScope m
         m.copy(qualities = listOf(Quality(height ?: 0, dimensions?.let { (w, h) -> maxOf(w, h) }, sizeBytes = bytes, sizeIsEstimate = true, selector = ANY)))
+    }
+
+    /** Adresteki dosyanın boyutu ve kesin olup olmadığı. Parça listesinde birkaç parça ölçülüp toplam kestirilir. */
+    suspend fun length(url: String, headers: Map<String, String>): Pair<Long, Boolean>? = withTimeoutOrNull(LIMIT_MS) {
+        try {
+            val p = fetcher.open(url, headers)
+            if (p.text == null) p.size?.takeIf { it > 0 }?.let { it to true }
+            else Manifests.parse(p.text).takeIf { !it.live && it.segments.isNotEmpty() }?.let { size(p.url, it.segments, headers) }?.let { it to false }
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { null }
     }
 
     private suspend fun open(url: String, headers: Map<String, String>): Pair<String, Manifest>? = try {

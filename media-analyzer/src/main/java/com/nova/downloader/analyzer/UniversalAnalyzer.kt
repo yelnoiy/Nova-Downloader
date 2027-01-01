@@ -30,6 +30,9 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -100,6 +103,19 @@ class UniversalAnalyzer @Inject constructor(private val fetcher: PageFetcher, ad
         // Yayın bulundu ama açılamadıysa "medya yok" yerine gerçek neden söylenir.
         if (sources.isEmpty() && images.isEmpty()) throw errors.firstOrNull { it.kind != ErrorKind.UNSUPPORTED } ?: NovaException(ErrorKind.UNSUPPORTED)
         MediaAnalysis(pageUrl, if (sources.isNotEmpty()) MediaKind.VIDEO else MediaKind.GALLERY, title.ifBlank { Urls.host(pageUrl) }, Urls.host(pageUrl), durationSec = durations.maxOrNull(), videos = sources, images = images, folder = Names.sanitize(title, Urls.host(pageUrl)))
+    }
+
+    /** Boyutu bilinmeyen ya da tahmini olan kaliteleri ölçer; her biri ölçüldükçe [done] çağrılır. */
+    suspend fun sizes(m: MediaAnalysis, done: (source: Int, quality: Int, Quality) -> Unit) = coroutineScope {
+        val gate = Semaphore(6)
+        m.videos.flatMapIndexed { s, v -> v.qualities.mapIndexedNotNull { i, q -> if (q.measure.isEmpty() || v.live) null else Triple(s, i, q) } }.take(40).forEach { (s, i, q) ->
+            launch {
+                val headers = m.videos[s].let { it.headers + it.previewHeaders }
+                val parts = gate.withPermit { q.measure.map { async { probe.length(it, headers) } }.awaitAll() }
+                // Parçalardan biri ölçülemediyse eldeki tahmin kalır.
+                done(s, i, if (parts.any { it == null }) q.copy(measure = emptyList()) else q.copy(sizeBytes = parts.sumOf { it!!.first }, sizeIsEstimate = parts.any { !it!!.second }, measure = emptyList()))
+            }
+        }
     }
 
     private suspend fun generic(url: String, prefer: Section?): MediaAnalysis? {
@@ -230,12 +246,21 @@ class AnalysisSession @Inject constructor(private val analyzer: UniversalAnalyze
                 if (!shown()) show(media, origin, from)
                 else if (media.videos.isNotEmpty()) states.getValue(Section.VIDEO).let { if (pending(it.value)) it.value = AnalysisState.Ready(media) }
                 else { states.getValue(Section.VIDEO).value = AnalysisState.Idle; show(media, origin, Section.VIDEO) }
+                measure(media)
             } catch (e: CancellationException) { throw e } catch (e: Exception) {
                 val url = Urls.normalize(input) ?: input
                 val login = analyzer.platforms.firstOrNull { it.matches(url) && it.loginUrl != null }?.loginUrl
                 val target = if (shown()) states.getValue(Section.VIDEO) else origin
                 target.value = AnalysisState.Failed(url, Errors.from(e), login, analyzer.platforms.firstOrNull { it.matches(url) }?.browserUrl(url) ?: url)
             }
+        }
+    }
+
+    /** Sonuç ekrandayken eksik boyutlar arkada tamamlanır; liste bunu beklemez. */
+    private suspend fun measure(media: MediaAnalysis) = analyzer.sizes(media) { s, i, q ->
+        states.getValue(Section.VIDEO).update { now ->
+            val m = (now as? AnalysisState.Ready)?.media?.takeIf { it.pageUrl == media.pageUrl && !it.pending && it.videos.getOrNull(s)?.id == media.videos[s].id } ?: return@update now
+            AnalysisState.Ready(m.copy(videos = m.videos.mapIndexed { k, v -> if (k != s) v else v.copy(qualities = v.qualities.mapIndexed { n, old -> if (n == i) q else old }) }))
         }
     }
 
@@ -270,7 +295,7 @@ class AnalysisSession @Inject constructor(private val analyzer: UniversalAnalyze
         stop()
         _home.value = AnalysisState.Loading(pageUrl)
         job = scope.launch {
-            try { show(analyzer.detected(pageUrl, title, videos, images), _home, null) }
+            try { analyzer.detected(pageUrl, title, videos, images).let { show(it, _home, null); measure(it) } }
             catch (e: CancellationException) { throw e } catch (e: Exception) { _home.value = AnalysisState.Failed(pageUrl, Errors.from(e), null) }
         }
     }

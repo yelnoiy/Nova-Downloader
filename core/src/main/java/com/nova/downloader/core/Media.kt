@@ -36,7 +36,11 @@ data class Quality(
     /** Yayının saniyedeki biti; boyutu süreyle hesaplamak için. */
     val bitrate: Long? = null,
     /** Kesin kaliteler henüz okunmadı; en çok bu yükseklikteki (0: en iyi) kalite istenir. */
-    val upTo: Boolean = false
+    val upTo: Boolean = false,
+    /** Boyut kesin bilinmiyorsa ölçülecek adresler (görüntü ve ayrı ses); toplamları dosyanın boyutudur. Ölçülünce boşalır. */
+    val measure: List<String> = emptyList(),
+    /** WebM seçilirse inecek dosyanın boyutu. */
+    val webmBytes: Long? = null
 ) {
     val label: String get() = if (upTo) { if (height > 0) "En çok ${height}p" else "En iyi kalite" } else if (height > 0) "${height}p" else "Özgün"
 }

@@ -166,7 +166,7 @@ class ScreensTest {
         for (x in Accent.entries - Accent.WALLPAPER) for (m in listOf(ThemeMode.DARK, ThemeMode.LIGHT)) { a = x; t = m; androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications(); rule.mainClock.advanceTimeBy(900); save("renk-${x.name}-${if (m == ThemeMode.DARK) "koyu" else "acik"}") }
     }
     @Test fun `kitaplik`() = show("kitaplik-acik", ThemeMode.LIGHT) { Downloads(1) }
-    @Test @Config(qualifiers = "w400dp-h3200dp-xhdpi") fun `ayarlar`() = show("ayarlar-koyu") {
+    @Test @Config(qualifiers = "w400dp-h4500dp-xhdpi") fun `ayarlar`() = show("ayarlar-koyu") {
         SettingsScreen(NovaSettings(), {}, storage, {}, {}, {}, {}, "1.0.0", true, UpdateState.Available(UpdateInfo(2, "1.1.0", "Daha hızlı analiz.", "a.apk", 90_000_000, "")), {}, {}, {}, "2025.11.12", false, {}, null, {})
     }
     @Test fun `kitaplik arama ve siralama`() {
@@ -190,12 +190,12 @@ class ScreensTest {
         rule.onNodeWithText("5 dosya indirildi").assertExists(); rule.onNodeWithText("Tatil_1.jpg").assertExists(); rule.onNodeWithText("5 indirildi, 1 indirilemedi").assertExists()
         rule.mainClock.advanceTimeBy(4_500); rule.waitForIdle(); assertEquals(listOf(ok, one), seen)
     }
-    @Test @Config(qualifiers = "w400dp-h3200dp-xhdpi") fun `gecmis kapatilir`() {
+    @Test @Config(qualifiers = "w400dp-h4500dp-xhdpi") fun `gecmis kapatilir`() {
         var s = NovaSettings()
         show("ayar-gecmis") { SettingsScreen(s, { f -> s = f(s) }, storage, {}, {}, {}, {}, "2.0.2", true, UpdateState.Idle, {}, {}, {}, "", false, {}, null, {}) }
         rule.onNodeWithText("İndirme geçmişini tut").performClick(); assertFalse(s.keepHistory)
     }
-    @Test @Config(qualifiers = "w400dp-h3200dp-xhdpi") fun `gorsel klasoru secilir`() {
+    @Test @Config(qualifiers = "w400dp-h4500dp-xhdpi") fun `gorsel klasoru secilir`() {
         var s = NovaSettings(folderUri = "u", folderLabel = "IDM", imageFolderUri = "x", imageFolderLabel = "X"); var asked = 0
         show("ayar-klasor") { SettingsScreen(s, { f -> s = f(s) }, storage, {}, {}, {}, {}, "2.0.6", true, UpdateState.Idle, {}, {}, {}, "", false, {}, null, {}, { asked++ }) }
         rule.onNodeWithText("Görsel klasörü seç").performClick(); assertEquals(1, asked)
@@ -233,7 +233,7 @@ class ScreensTest {
         assertEquals(listOf(listOf("https://www.instagram.com/p/a/", "https://youtu.be/b")), added)
         rule.onNodeWithContentDescription("Panodan yapıştır").performClick(); rule.mainClock.advanceTimeBy(300); rule.onNodeWithText("Panoda bağlantı yok.").assertIsDisplayed()
     }
-    @Test @Config(qualifiers = "w400dp-h3200dp-xhdpi") fun `arama motoru secilir`() {
+    @Test @Config(qualifiers = "w400dp-h4500dp-xhdpi") fun `arama motoru secilir`() {
         var s = NovaSettings()
         show("ayar-arama") { SettingsScreen(s, { f -> s = f(s) }, storage, {}, {}, {}, {}, "2.0.8", true, UpdateState.Idle, {}, {}, {}, "", false, {}, null, {}) }
         rule.onNodeWithText("Yandex").performClick(); assertEquals(SearchEngine.YANDEX, s.search)
@@ -255,12 +255,31 @@ class ScreensTest {
     private val locked = listOf(VaultItem("a.mp4", "Tatil [1080p].mp4", "Tatil", MediaKind.VIDEO, 210_000_000, quality = "1080p"), VaultItem("b.jpg", "Kimlik.jpg", "Kimlik", MediaKind.IMAGE, 2_400_000))
     @Test fun `kilitli klasor`() {
         var out: VaultItem? = null; var added = emptyList<Long>()
-        show("kilitli") { VaultScreen(locked, done, null, {}, {}, {}, { added = it.map { d -> d.id } }, { out = it }, {}, { java.io.File("yok") }) }
+        show("kilitli") { VaultScreen(locked, done, null, {}, { _, _ -> }, {}, { added = it.map { d -> d.id } }, { out = it }, {}, { java.io.File("yok") }) }
         rule.onNodeWithText(VAULT_WARNING).assertIsDisplayed()
         fun settle() = repeat(5) { rule.mainClock.advanceTimeBy(300); org.robolectric.shadows.ShadowLooper.idleMainLooper() }
         rule.onAllNodesWithContentDescription("Seçenekler")[1].performClick(); settle(); rule.onNodeWithText("Kilitten çıkar").performClick(); settle(); assertEquals("b.jpg", out!!.file)
         rule.onNodeWithContentDescription("Kitaplıktan ekle").performClick(); settle(); top("kilitli-ekle")
         rule.onAllNodesWithText("ses kaydı.mp3").onLast().performClick(); rule.mainClock.advanceTimeBy(300); rule.onNodeWithText("1 dosyayı kilitle").performClick(); assertEquals(listOf(13L), added)
+    }
+    @Test fun `kilitli klasorde kategoriler`() {
+        val l = locked + VaultItem("c.jpg", "Bilet.jpg", "Bilet", MediaKind.IMAGE, 1_000_000) + VaultItem("d.mp3", "Kayıt.mp3", "Kayıt", MediaKind.AUDIO, 3_000_000)
+        var order = emptyList<String>()
+        show("kilitli-kategori") { VaultScreen(l, done, null, {}, { _, s -> order = s.map { it.file } }, {}, {}, {}, {}, { java.io.File("yok") }) }
+        rule.onNodeWithText("Tümü 4").assertExists(); rule.onNodeWithText("Ses 1").assertExists(); rule.onNodeWithText("Diğer 0").assertDoesNotExist()
+        rule.onNodeWithText("Fotoğraf 2").performClick(); rule.onNodeWithText("Bilet.jpg").performClick(); assertEquals(listOf("b.jpg", "c.jpg"), order); rule.onNodeWithText("Tatil [1080p].mp4").assertIsNotDisplayed()
+    }
+    @Test fun `kilitli klasorde kategoriler kapatilinca`() { show("kilitli-duz") { VaultScreen(locked, done, null, {}, { _, _ -> }, {}, {}, {}, {}, { java.io.File("yok") }, groups = false) }; rule.onNodeWithText("Tümü 2").assertDoesNotExist(); rule.onNodeWithText("Kimlik.jpg").assertExists() }
+
+    /** Parmak oynatıcının üstündeyken de sayfa döner. */
+    @Test fun `kilitli videolar arasinda kaydirilir`() {
+        val dir = java.io.File(System.getProperty("java.io.tmpdir"))
+        val l = List(3) { i -> java.io.File(dir, "v$i.mp4").let { f -> ViewItem(f.toURI().toString(), f.toURI().toString(), emptyMap(), PlayerRequest(f.toURI().toString(), "Video $i", secret = true), f) } }
+        show("kilitli-video") { ViewerScreen(ViewerRequest(l, 0, true)) {} }
+        rule.onNodeWithText("1 / 3 · Video 0").assertExists()
+        rule.onRoot().performTouchInput { swipeLeft() }; rule.waitForIdle(); rule.onNodeWithText("2 / 3 · Video 1").assertExists()
+        rule.onRoot().performTouchInput { swipeLeft() }; rule.waitForIdle(); rule.onNodeWithText("3 / 3 · Video 2").assertExists()
+        rule.onRoot().performTouchInput { swipeRight() }; rule.waitForIdle(); rule.onNodeWithText("2 / 3 · Video 1").assertExists()
     }
     @Test fun `kilitli klasor kapali`() { var asked = 0; show("kilitli-kapali", ThemeMode.LIGHT) { VaultLocked(null, {}, { asked++ }) }; rule.onNodeWithText("Kilidi aç").performClick(); assertEquals(1, asked) }
     @Test fun `dosya kilitlenmeden once sorulur`() {

@@ -114,6 +114,18 @@ class AdaptersTest {
         assertEquals(listOf("tr" to false, "en" to true), v.subtitles.map { it.lang to it.automatic }); assertTrue(v.hasWebm); assertEquals("https://p", v.previewUrl)
     }
 
+    @Test fun `gosterilen boyut inecek dosyanindir`() {
+        val v = YtInfo.parse("""{"title":"V","duration":100,"formats":[
+            {"format_id":"140","ext":"m4a","vcodec":"none","acodec":"mp4a","filesize":1000,"protocol":"https","url":"https://a"},
+            {"format_id":"251","ext":"webm","vcodec":"none","acodec":"opus","filesize":9000,"protocol":"https"},
+            {"format_id":"137","ext":"mp4","vcodec":"avc1.6","acodec":"none","height":1080,"width":1920,"fps":30,"filesize":50000,"protocol":"https"},
+            {"format_id":"248","ext":"webm","vcodec":"vp9","acodec":"none","height":1080,"width":1920,"fps":30,"filesize":70000,"protocol":"https"},
+            {"format_id":"616","ext":"mp4","vcodec":"vp09","acodec":"none","height":1080,"width":1920,"fps":30,"protocol":"m3u8_native"},
+            {"format_id":"136","ext":"mp4","vcodec":"avc1.4","acodec":"none","height":720,"width":1280,"fps":30,"tbr":8,"protocol":"https","url":"https://v"}]}""".replace("\n", ""), "https://youtu.be/x", "YouTube").videos.single()
+        v.qualities[0].let { assertEquals(51000L, it.sizeBytes); assertFalse(it.sizeIsEstimate); assertEquals(79000L, it.webmBytes); assertTrue(it.measure.isEmpty()); assertTrue(it.selector!!, it.selector!!.startsWith("bv*[format_id='137']+ba[format_id='140']/bv*[height=1080]")) }
+        v.qualities[1].let { assertEquals(101000L, it.sizeBytes); assertTrue(it.sizeIsEstimate); assertEquals(listOf("https://v", "https://a"), it.measure) }
+    }
+
     @Test fun `yt-dlp dikey video ve coklu oge`() {
         val e = """{"title":"a","formats":[{"ext":"mp4","vcodec":"h264","height":1920,"width":1080}]}"""
         val m = YtInfo.parse("""{"_type":"playlist","title":"P","entries":[$e,$e]}""", "https://x.com/a", "X")

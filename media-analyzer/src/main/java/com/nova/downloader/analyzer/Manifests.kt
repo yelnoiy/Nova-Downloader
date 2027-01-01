@@ -8,7 +8,7 @@ import org.jsoup.nodes.Element
 import org.jsoup.parser.Parser
 
 /** Ana listedeki bir alt liste. [separateAudio]: sesi başka bir listede. */
-data class Variant(val uri: String, val bitrate: Long?, val separateAudio: Boolean)
+data class Variant(val uri: String, val bitrate: Long?, val separateAudio: Boolean, val audio: String? = null)
 /** [init]: fMP4 başlığı; [key] ve [iv]: standart AES-128 kullanılıyorsa. */
 class Segment(val uri: String, val sec: Double, val offset: Long?, val length: Long?, val init: String?, val key: String?, val iv: ByteArray)
 data class Manifest(val qualities: List<Quality>, val live: Boolean, val durationSec: Long?, val variants: List<Variant> = emptyList(), val segments: List<Segment> = emptyList())
@@ -36,23 +36,24 @@ object Manifests {
             val format = a["KEYFORMAT"].orEmpty().lowercase()
             if (a["METHOD"].orEmpty().startsWith("SAMPLE-AES") || DRM_IDS.any { it in format }) throw NovaException(ErrorKind.DRM)
         }
+        val uris = variantList(lines)
         val variants = lines.filter { it.startsWith("#EXT-X-STREAM-INF") }.map { attributes(it) }
         val duration = lines.filter { it.startsWith("#EXTINF:") }.sumOf { it.substringAfter(':').substringBefore(',').toDoubleOrNull() ?: 0.0 }.toLong()
         val live = variants.isEmpty() && lines.none { it == "#EXT-X-ENDLIST" }
-        val list = variants.mapNotNull { a ->
-            val (w, h) = a["RESOLUTION"]?.lowercase()?.split('x')?.mapNotNull { it.toIntOrNull() }?.takeIf { it.size == 2 } ?: return@mapNotNull null
+        val list = variants.mapIndexedNotNull { i, a ->
+            val (w, h) = a["RESOLUTION"]?.lowercase()?.split('x')?.mapNotNull { it.toIntOrNull() }?.takeIf { it.size == 2 } ?: return@mapIndexedNotNull null
             val rate = (a["AVERAGE-BANDWIDTH"] ?: a["BANDWIDTH"])?.toLongOrNull()
-            quality(w, h, a["FRAME-RATE"]?.toDoubleOrNull(), a["CODECS"]?.split(',')?.firstOrNull { codecName(it) != null }, rate, null)
+            quality(w, h, a["FRAME-RATE"]?.toDoubleOrNull(), a["CODECS"]?.split(',')?.firstOrNull { codecName(it) != null }, rate, null).copy(measure = uris.takeIf { it.size == variants.size }?.get(i)?.let { listOfNotNull(it.uri, it.audio) }.orEmpty())
         }
-        return Manifest(best(list), live, duration.takeIf { it > 0 }, variantList(lines), if (variants.isEmpty()) segments(lines) else emptyList())
+        return Manifest(best(list), live, duration.takeIf { it > 0 }, uris, if (variants.isEmpty()) segments(lines) else emptyList())
     }
 
     private fun variantList(lines: List<String>): List<Variant> = lines.mapIndexedNotNull { i, l ->
         if (!l.startsWith("#EXT-X-STREAM-INF")) return@mapIndexedNotNull null
         val uri = lines.drop(i + 1).firstOrNull { it.isNotEmpty() && !it.startsWith("#") } ?: return@mapIndexedNotNull null
         val a = attributes(l)
-        val audio = a["AUDIO"]?.let { group -> lines.any { it.startsWith("#EXT-X-MEDIA") && attributes(it).let { m -> m["TYPE"] == "AUDIO" && m["GROUP-ID"] == group && m["URI"] != null } } } == true
-        Variant(uri, (a["AVERAGE-BANDWIDTH"] ?: a["BANDWIDTH"])?.toLongOrNull(), audio)
+        val audio = a["AUDIO"]?.let { group -> lines.filter { it.startsWith("#EXT-X-MEDIA") }.map { attributes(it) }.filter { m -> m["TYPE"] == "AUDIO" && m["GROUP-ID"] == group && m["URI"] != null }.let { l -> (l.firstOrNull { it["DEFAULT"] == "YES" } ?: l.firstOrNull())?.get("URI") } }
+        Variant(uri, (a["AVERAGE-BANDWIDTH"] ?: a["BANDWIDTH"])?.toLongOrNull(), audio != null, audio)
     }
 
     private fun segments(lines: List<String>): List<Segment> {

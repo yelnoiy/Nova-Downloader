@@ -141,22 +141,27 @@ object YtInfo {
         val duration = e.optDouble("duration").takeIf { !it.isNaN() }
         fun size(f: JSONObject): Pair<Long, Boolean>? = f.num("filesize")?.let { it to false } ?: f.num("filesize_approx")?.let { it to true }
             ?: f.optDouble("tbr").takeIf { !it.isNaN() && duration != null }?.let { (it * 125 * duration!!).toLong() to true }
-        val sound = audio.mapNotNull { size(it)?.first }.maxOrNull() ?: 0
-        val qualities = video.mapNotNull { f ->
-            val h = f.num("height")?.toInt() ?: return@mapNotNull null
-            val w = f.num("width")?.toInt()
-            val s = size(f)
+        // yt-dlp biçimleri kötüden iyiye sıralar; aynı türün sonuncusu en iyisidir.
+        val sound = audio.lastOrNull { it.str("ext") == "m4a" } ?: audio.lastOrNull()
+        fun whole(f: JSONObject, a: JSONObject?): Pair<Long, Boolean>? { val v = size(f) ?: return null; if (a == null) return v; val s = size(a); return v.first + (s?.first ?: 0) to (v.second || s?.second != false) }
+        val webmSound = audio.lastOrNull { it.str("ext") == "webm" }
+        val qualities = video.filter { it.num("height") != null }.groupBy { f -> f.num("height")!!.let { h -> minOf(f.num("width") ?: h, h).toInt() } }.map { (short, same) ->
+            // Gösterilen boyut ile inen dosya aynı olsun diye biçim burada seçilir ve kimliğiyle istenir: H.264, MP4, tek dosya olarak duran.
+            val top = same.maxOf { it.fps() ?: 0 }
+            val f = same.filter { (it.fps() ?: 0) == top }.withIndex().maxWith(compareBy({ it.value.codec() == "H.264" }, { it.value.str("ext") == "mp4" }, { it.value.plain() }, { it.index })).value
+            val a = sound.takeIf { f.str("acodec") == "none" }
+            val s = whole(f, a); val h = f.num("height")!!.toInt()
+            val webm = same.lastOrNull { it.str("ext") == "webm" }
             Quality(
-                height = if (w != null) minOf(w, h) else h, width = w, fps = f.optDouble("fps").takeIf { !it.isNaN() }?.let { Math.round(it).toInt() },
-                codec = f.str("vcodec")?.let(Manifests::codecName),
-                sizeBytes = s?.let { it.first + if (f.str("acodec") == "none") sound else 0 }, sizeIsEstimate = s?.second ?: true, selector = Manifests.selector(h)
+                height = short, width = f.num("width")?.toInt(), fps = f.fps(), codec = f.codec(), sizeBytes = s?.first, sizeIsEstimate = s?.second ?: true,
+                selector = listOfNotNull(exact(f, a), Manifests.selector(h)).joinToString("/"), measure = if (s?.second == false) emptyList() else measure(f, a),
+                webmBytes = webm?.let { w -> whole(w, webmSound.takeIf { w.str("acodec") == "none" })?.first }
             )
-        }.groupBy { it.height }.map { (_, q) ->
-            // Seçici önce MP4/H.264 dener; gösterilen boyut da mümkünse aynı biçimden gelsin.
-            val top = q.maxOf { it.fps ?: 0 }
-            q.filter { (it.fps ?: 0) == top }.let { same -> same.filter { it.codec == "H.264" }.maxByOrNull { it.sizeBytes ?: 0 } ?: same.maxBy { it.sizeBytes ?: 0 } }
         }.sortedByDescending { it.height }
-        val all = qualities.ifEmpty { if (video.isNotEmpty()) listOf(Quality(0, sizeBytes = video.firstNotNullOfOrNull { size(it) }?.first, sizeIsEstimate = true, selector = "bv*+ba/b")) else emptyList() }
+        val all = qualities.ifEmpty { video.lastOrNull()?.let { f ->
+            val a = sound.takeIf { f.str("acodec") == "none" }; val s = whole(f, a)
+            listOf(Quality(0, sizeBytes = s?.first, sizeIsEstimate = s?.second ?: true, selector = listOfNotNull(exact(f, a), "bv*+ba/b").joinToString("/"), measure = if (s?.second == false) emptyList() else measure(f, a)))
+        }.orEmpty() }
         val preview = preview(usable)
         return VideoSource(
             id = item?.toString() ?: "ana", url = pageUrl, label = e.str("title") ?: "Video", transport = Transport.YTDLP, qualities = all,
@@ -166,6 +171,17 @@ object YtInfo {
             track = e.str("track"), artist = e.str("artist") ?: (e.str("uploader") ?: e.str("channel"))?.removeSuffix(" - Topic"), thumbnail = e.str("thumbnail")
         )
     }
+
+    private fun JSONObject.fps() = optDouble("fps").takeIf { !it.isNaN() }?.let { Math.round(it).toInt() }
+    private fun JSONObject.codec() = str("vcodec")?.let(Manifests::codecName)
+    /** Parça listesi değil, tek dosya. */
+    private fun JSONObject.plain() = str("protocol").let { it == null || it == "https" || it == "http" }
+    private fun id(f: JSONObject) = f.str("format_id")?.takeIf { i -> i.none { it == '\'' || it == '\\' } }
+    private fun exact(f: JSONObject, a: JSONObject?): String? {
+        val v = id(f) ?: return null
+        return "bv*[format_id='$v']" + if (a == null) "" else "+ba[format_id='${id(a) ?: return null}']"
+    }
+    private fun measure(f: JSONObject, a: JSONObject?): List<String> = listOfNotNull(f, a).map { o -> o.str("url")?.takeIf { o.plain() || o.str("protocol").orEmpty().startsWith("m3u8") } ?: return emptyList() }
 
     private class Preview(val url: String, val audio: String?, val headers: Map<String, String>)
 

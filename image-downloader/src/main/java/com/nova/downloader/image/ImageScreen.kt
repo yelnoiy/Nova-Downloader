@@ -69,7 +69,7 @@ class ImageViewModel @Inject constructor(private val session: AnalysisSession, p
                 val media = (s as? AnalysisState.Ready)?.media
                 _gallery.value = media?.let { Gallery(it) }
                 if (media != null) coroutineScope {
-                    val gate = Semaphore(4)
+                    val gate = Semaphore(8)
                     media.images.forEachIndexed { i, item -> launch { gate.withPermit { val p = probe.probe(item); _gallery.update { g -> g?.with(i, p) } } } }
                 }
             }

@@ -175,7 +175,7 @@ private fun VideoResult(media: MediaAnalysis, onClear: () -> Unit, onDownload: (
                 item {
                     Column(Modifier.animateContentSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         SectionTitle("Çözünürlük")
-                        source.qualities.forEachIndexed { i, q -> QualityRow(q, i == quality) { quality = i; if (media.pending) wanted = q.height } }
+                        source.qualities.forEachIndexed { i, q -> QualityRow(q.sized(webm), i == quality) { quality = i; if (media.pending) wanted = q.height } }
                     }
                 }
                 if (converted && media.kind != MediaKind.AUDIO) item {
@@ -233,7 +233,7 @@ private fun VideoResult(media: MediaAnalysis, onClear: () -> Unit, onDownload: (
             }
         }
         Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().bottomFade().padding(bottom = LocalBottomSpace.current).padding(horizontal = 16.dp, vertical = 10.dp)) {
-            val size = picked?.sizeBytes?.takeIf { !audioMode && clip == null }?.let { " · ${if (picked.sizeIsEstimate) "≈" else ""}${Format.bytes(it)}" }.orEmpty()
+            val size = picked?.sized(webm)?.sizeBytes?.takeIf { !audioMode && clip == null }?.let { " · ${if (picked.sizeIsEstimate) "≈" else ""}${Format.bytes(it)}" }.orEmpty()
             PrimaryButton(if (twin != null) "Yine de indir" else if (clip != null) "Bölümü indir" else if (audioMode) "${audio.name} olarak indir" else if (picked?.upTo == true) "İndir · ${picked.label}" else "${picked?.label ?: ""} indir$size".trim(), {
                 onDownload(media, choice())
             }, Modifier.fillMaxWidth(), NovaIcons.Download, enabled = !source.live && wrong == null)
@@ -273,6 +273,9 @@ private fun MediaCard(media: MediaAnalysis, source: VideoSource, onPreview: () -
     }
 }
 
+/** WebM seçiliyken başka bir dosya iner. */
+private fun Quality.sized(c: Container) = if (c == Container.WEBM) copy(sizeBytes = webmBytes, measure = emptyList()) else this
+
 @Composable
 private fun QualityRow(q: Quality, selected: Boolean, onClick: () -> Unit) {
     val bg by animateColorAsState(if (selected) nova.accentSoft else nova.surface, label = "seçim")
@@ -283,6 +286,6 @@ private fun QualityRow(q: Quality, selected: Boolean, onClick: () -> Unit) {
         Text(q.label, Modifier.widthIn(min = 76.dp), style = MaterialTheme.typography.titleLarge, color = main)
         val sharp = if (q.height >= 2160) "4K" else if (q.height >= 1440) "2K" else null
         Text(listOfNotNull(sharp, q.fps?.takeIf { it > 0 }?.let { "$it fps" }, q.codec).joinToString("  "), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = side, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Text(q.sizeBytes?.let { (if (q.sizeIsEstimate) "≈" else "") + Format.bytes(it) } ?: if (q.upTo) "" else "boyut belirsiz", style = MaterialTheme.typography.titleSmall, color = side)
+        Text(q.sizeBytes?.let { (if (q.sizeIsEstimate) "≈" else "") + Format.bytes(it) } ?: if (q.upTo) "" else if (q.measure.isNotEmpty()) "ölçülüyor" else "boyut belirsiz", style = MaterialTheme.typography.titleSmall, color = side)
     }
 }

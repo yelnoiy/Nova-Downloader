@@ -15,6 +15,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -69,7 +70,8 @@ object Identity {
 }
 
 @HiltViewModel
-class VaultViewModel @Inject constructor(val vault: Vault, dao: DownloadDao) : ViewModel() {
+class VaultViewModel @Inject constructor(val vault: Vault, dao: DownloadDao, repo: com.nova.downloader.core.SettingsRepository) : ViewModel() {
+    val settings = repo.settings.stateIn(viewModelScope, SharingStarted.Eagerly, null)
     val library = dao.observeDone().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 }
 
@@ -81,19 +83,23 @@ fun VaultRoute(onBack: () -> Unit, onPlay: (PlayerRequest) -> Unit, onView: (Vie
     val items by vault.items.collectAsStateWithLifecycle()
     val library by vm.library.collectAsStateWithLifecycle()
     val busy by vault.busy.collectAsStateWithLifecycle()
+    val prefs by vm.settings.collectAsStateWithLifecycle()
     var error by remember { mutableStateOf<String?>(null) }
     val ask = { error = null; Identity.ask(c) { if (it == null) vault.open.value = true else error = it.ifEmpty { null } } }
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { if (it.isNotEmpty()) vault.lockPicked(it) }
     LaunchedEffect(Unit) { if (!vault.open.value) ask() }
     if (!open) return VaultLocked(error, onBack, ask)
-    VaultScreen(items, library.filter { it.fileUri != null && it.groupId?.startsWith("sub:") != true }, busy, onBack, { i ->
+    VaultScreen(items, library.filter { it.fileUri != null && it.groupId?.startsWith("sub:") != true }, busy, onBack, { i, shown ->
         val uri = { f: String -> Uri.fromFile(vault.file(f)).toString() }
         when (i.kind) {
-            MediaKind.VIDEO, MediaKind.MOVIE, MediaKind.AUDIO -> onPlay(PlayerRequest(uri(i.file), i.title, subtitles = i.subs.map { uri(it.file) to it.name }, secret = true))
-            MediaKind.IMAGE -> items.filter { it.kind == MediaKind.IMAGE }.let { l -> onView(ViewerRequest(l.map { ViewItem(uri(it.file), uri(it.file), emptyMap()) }, l.indexOf(i).coerceAtLeast(0), secret = true)) }
+            MediaKind.AUDIO -> onPlay(PlayerRequest(uri(i.file), i.title, subtitles = i.subs.map { uri(it.file) to it.name }, secret = true))
+            // Ekrandaki sırayla, fotoğraf ve videolar arasında kaydırarak geçilir.
+            MediaKind.VIDEO, MediaKind.MOVIE, MediaKind.IMAGE -> shown.filter { it.kind == MediaKind.IMAGE || it.kind.moving }.let { l ->
+                onView(ViewerRequest(l.map { v -> ViewItem(uri(v.file), uri(v.file), emptyMap(), if (v.kind.moving) PlayerRequest(uri(v.file), v.title, subtitles = v.subs.map { uri(it.file) to it.name }, secret = true) else null, vault.file(v.file)) }, l.indexOf(i).coerceAtLeast(0), secret = true))
+            }
             else -> send(c, vault, i, Intent.ACTION_VIEW)
         }
-    }, { send(c, vault, it, Intent.ACTION_SEND) }, { vault.lock(it) }, { vault.release(it) }, { vault.delete(it) }, { vault.file(it.file) }) { pick.launch(arrayOf("*/*")) }
+    }, { send(c, vault, it, Intent.ACTION_SEND) }, { vault.lock(it) }, { vault.release(it) }, { vault.delete(it) }, { vault.file(it.file) }, prefs?.vaultGroups != false) { pick.launch(arrayOf("*/*")) }
 }
 
 private fun send(c: Context, vault: Vault, i: VaultItem, action: String) {
@@ -109,25 +115,39 @@ fun VaultLocked(error: String?, onBack: () -> Unit, onUnlock: () -> Unit) = Colu
     EmptyState(NovaIcons.Lock, "Klasör kilitli", error ?: "Parmak izin ya da ekran kilidinle açılır.") { PrimaryButton("Kilidi aç", onUnlock, icon = NovaIcons.Lock) }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+/** Kilitli klasörün kategorileri; yalnızca içinde dosya olanlar görünür. */
+enum class VaultGroup(val title: String) { PHOTO("Fotoğraf"), VIDEO("Video"), AUDIO("Ses"), OTHER("Diğer") }
+private val MediaKind.moving get() = this == MediaKind.VIDEO || this == MediaKind.MOVIE
+private val VaultItem.group get() = when { kind == MediaKind.IMAGE -> VaultGroup.PHOTO; kind.moving -> VaultGroup.VIDEO; kind == MediaKind.AUDIO -> VaultGroup.AUDIO; else -> VaultGroup.OTHER }
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun VaultScreen(
-    items: List<VaultItem>, library: List<DownloadEntity>, busy: String?, onBack: () -> Unit, onOpen: (VaultItem) -> Unit, onShare: (VaultItem) -> Unit,
-    onLock: (List<DownloadEntity>) -> Unit, onRelease: (VaultItem) -> Unit, onDelete: (VaultItem) -> Unit, fileOf: (VaultItem) -> java.io.File, onPick: () -> Unit = {}
+    items: List<VaultItem>, library: List<DownloadEntity>, busy: String?, onBack: () -> Unit, onOpen: (VaultItem, List<VaultItem>) -> Unit, onShare: (VaultItem) -> Unit,
+    onLock: (List<DownloadEntity>) -> Unit, onRelease: (VaultItem) -> Unit, onDelete: (VaultItem) -> Unit, fileOf: (VaultItem) -> java.io.File, groups: Boolean = true, onPick: () -> Unit = {}
 ) {
     var sheet by remember { mutableStateOf<VaultItem?>(null) }
     var deleting by remember { mutableStateOf<VaultItem?>(null) }
     var adding by remember { mutableStateOf(false) }
+    var wanted by rememberSaveable { mutableStateOf<VaultGroup?>(null) }
+    val present = VaultGroup.entries.filter { g -> items.any { it.group == g } }
+    // Son dosyası çıkarılan kategoride boş ekran kalmaz.
+    val group = wanted?.takeIf { groups && it in present }
+    val shown = if (group == null) items else items.filter { it.group == group }
     LazyVerticalGrid(GridCells.Adaptive(150.dp), Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 16.dp + LocalBottomSpace.current), verticalArrangement = Arrangement.spacedBy(12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         item(span = { GridItemSpan(maxLineSpan) }) {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 ScreenHeader("Kilitli klasör", onBack = onBack) { IconBtn(NovaIcons.Plus, "Kitaplıktan ekle", { adding = true }, enabled = busy == null) }
                 Notice(VAULT_WARNING, color = nova.warn)
+                if (groups && items.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Pill("Tümü ${items.size}", group == null, { wanted = null })
+                    present.forEach { g -> Pill("${g.title} ${items.count { it.group == g }}", g == group, { wanted = g }) }
+                }
                 if (busy != null) { Text(busy, style = MaterialTheme.typography.titleSmall, color = nova.text); NovaProgress(null) }
             }
         }
         if (items.isEmpty() && busy == null) item(span = { GridItemSpan(maxLineSpan) }) { EmptyState(NovaIcons.Lock, "Klasör boş", "Kitaplığından seçtiğin dosyalar buraya taşınır ve galeride görünmez.") { PrimaryButton("Kitaplıktan ekle", { adding = true }, icon = NovaIcons.Plus) } }
-        items(items, key = { it.file }) { i -> FileCard(i.name, i.kind, listOfNotNull(Format.bytes(i.size), i.quality).joinToString(" · "), if (i.kind == MediaKind.IMAGE) fileOf(i) else i.thumbnail, emptyMap(), false, { onOpen(i) }, { sheet = i }, Modifier.animateItem()) }
+        items(shown, key = { it.file }) { i -> FileCard(i.name, i.kind, listOfNotNull(Format.bytes(i.size), i.quality).joinToString(" · "), if (i.kind == MediaKind.IMAGE) fileOf(i) else if (i.kind.moving || i.kind == MediaKind.AUDIO) LocalCover(fileOf(i)) else i.thumbnail, emptyMap(), false, { onOpen(i, shown) }, { sheet = i }, Modifier.animateItem()) }
     }
     sheet?.let { i ->
         ModalBottomSheet({ sheet = null }, containerColor = nova.surface) {

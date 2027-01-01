@@ -79,7 +79,9 @@ data class NovaSettings(
     /** Kısayollarla indirirken ekranın altında çıkan kısa yazılar. Sorun bildirenler her zaman görünür. */
     val popups: Boolean = true,
     /** Uygulamanın altındaki "iniyor / indirildi" çubuğu. */
-    val trayBar: Boolean = true
+    val trayBar: Boolean = true,
+    /** Kilitli klasörde fotoğraf, video ve ses ayrı sekmelerde. */
+    val vaultGroups: Boolean = true
 ) {
     /** Bu türün kaydedileceği seçili klasör; boşsa İndirilenler/Zembil. */
     fun folderFor(kind: MediaKind) = if (kind == MediaKind.IMAGE || kind == MediaKind.GALLERY) imageFolderUri.ifEmpty { folderUri } else folderUri

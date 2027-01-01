@@ -129,6 +129,8 @@ class Notices @Inject constructor(@ApplicationContext private val context: Conte
     init {
         nm.createNotificationChannel(NotificationChannel(ACTIVE, "Süren indirmeler", NotificationManager.IMPORTANCE_LOW))
         nm.createNotificationChannel(NotificationChannel(RESULT, "Biten indirmeler", NotificationManager.IMPORTANCE_DEFAULT))
+        // Seçim bekleyen bildirim ekranın üstünde belirsin; yoksa gözden kaçar.
+        nm.createNotificationChannel(NotificationChannel(CHOOSE, "Fotoğraf seçimi", NotificationManager.IMPORTANCE_HIGH))
         CoroutineScope(Dispatchers.Default).launch { settings.settings.collect { showDone = it.notifyDone } }
     }
 
@@ -177,6 +179,14 @@ class Notices @Inject constructor(@ApplicationContext private val context: Conte
             .addAction(0, "Yine de indir", PendingIntent.getActivity(context, twinId(url), again, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)).build())
     }
 
+    /** Arkada okunan gönderide birden çok fotoğraf var; dokununca seçim penceresi açılır. */
+    fun choose(links: List<String>, photos: Int, videos: Int) {
+        val text = links.joinToString("\n"); val id = 400_000 + (text.hashCode() and 0xffff)
+        val pick = Intent().setClassName(context, "com.nova.downloader.PasteActivity").putExtra(EXTRA_CHOOSE, text).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        post(id, NotificationCompat.Builder(context, CHOOSE).setSmallIcon(R.drawable.ic_nova_notice).setContentTitle("$photos fotoğraf bulundu" + if (videos > 0) ", $videos video" else "").setContentText("Hangilerinin ineceğini seçmek için dokun.")
+            .setPriority(NotificationCompat.PRIORITY_HIGH).setAutoCancel(true).setContentIntent(PendingIntent.getActivity(context, id, pick, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)).build())
+    }
+
     fun update(version: String) = post(2, NotificationCompat.Builder(context, RESULT).setSmallIcon(R.drawable.ic_nova_notice).setContentTitle("${com.nova.downloader.core.Brand.NAME} $version hazır")
         .setContentText("Güncellemek için uygulamayı aç.").setAutoCancel(true).setContentIntent(open(false)).build())
 
@@ -199,9 +209,11 @@ class Notices @Inject constructor(@ApplicationContext private val context: Conte
     companion object {
         const val EXTRA_DOWNLOADS = "nova.indirmeler"
         const val EXTRA_AGAIN = "nova.yine"
+        const val EXTRA_CHOOSE = "nova.sec"
         fun twinId(url: String) = 300_000 + (url.hashCode() and 0xffff)
         private const val ACTIVE = "aktif"
         private const val RESULT = "sonuc"
+        private const val CHOOSE = "secim"
         private const val ACTIVE_ID = 1
         private const val READING_ID = 3
         private const val CONVERT_ID = 4

@@ -21,6 +21,7 @@ import org.junit.*
 import org.junit.Assert.*
 import org.junit.runner.RunWith
 import org.robolectric.*
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
@@ -39,8 +40,6 @@ class PickTest {
     private val opened = mutableListOf<ActivityController<PasteActivity>>()
     private var gate: CompletableDeferred<Unit>? = null
     private var broken = false
-    /** Vazgeçilince son söz budur; indirme sözü çıkmaz. */
-    private val LOOKING = "Zembil bağlantıya bakıyor"
     private fun url(p: String) = server.url(p).toString()
     private val site = object : PlatformAdapter {
         override val id = "ornek"; override val displayName = "Örnek"; override val section = Section.IMAGE
@@ -58,7 +57,16 @@ class PickTest {
         return ByteArrayOutputStream().also { b.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
     }
 
+    private val card = "Bağlantıya bakılıyor"
+    private val shade get() = shadowOf(app.getSystemService(android.app.NotificationManager::class.java))
+    private fun asked() = shade.allNotifications.firstOrNull { it.channelId == "secim" }
+    /** Arkaya bırakılan okumayı, telefonun yapacağı gibi çalıştırır. */
+    private fun work() { val w = androidx.work.WorkManager.getInstance(app); until({ "arkadaki okuma bitmeli" }) { runCatching { w.getWorkInfosByTag(PickWorker::class.java.name).get().let { l -> l.isNotEmpty() && l.all { it.state.isFinished } } }.getOrDefault(false) } }
+
     @Before fun start() {
+        shadowOf(app).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
+        // WorkManager süreç boyunca tektir; önceki denemenin kapanmış veritabanını kullanmasın.
+        Class.forName("androidx.work.impl.WorkManagerImpl").let { c -> for (f in listOf("sDelegatedInstance", "sDefaultInstance")) c.getDeclaredField(f).apply { isAccessible = true }.set(null, null) }
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 val n = Regex("/f(\\d+)\\.jpg").find(request.path!!)?.groupValues?.get(1)?.toInt() ?: return MockResponse().setResponseCode(404)
@@ -68,12 +76,13 @@ class PickTest {
         server.start()
     }
     /** Açık kalan pencerenin dönen halkası sonraki denemenin karelerini tutmasın. */
-    @After fun close() { opened.forEach { runCatching { it.pause().stop().destroy() } }; idle(); ShadowChoreographer.setPaused(false) }
+    @After fun close() { closeAll(); idle(); ShadowChoreographer.setPaused(false) }
+    private fun closeAll() { opened.forEach { runCatching { it.pause().stop().destroy() } }; opened.clear() }
     @After fun stop() { app.manager.tray.value?.let(app.manager::dismissTray); server.shutdown() }
 
     /** Panoya [links] konmuşken düğmeye basılmış gibi açar. */
     private fun press(vararg links: String, on: Boolean = true, popups: Boolean = true): ActivityController<PasteActivity> {
-        app.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("", links.joinToString("\n")))
+        closeAll(); app.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("", links.joinToString("\n")))
         val c = Robolectric.buildActivity(PasteActivity::class.java).create().also { opened += it }
         val none = object : PageSniffer { override suspend fun sniff(url: String): SniffedPage? = null }
         BulkList::class.java.getDeclaredField("session").apply { isAccessible = true }.set(c.get().bulk, AnalysisSession(UniversalAnalyzer(PageFetcher(OkHttpClient()), setOf(site)), none))
@@ -90,7 +99,7 @@ class PickTest {
     private fun ActivityController<PasteActivity>.waitFor(t: String) = get().waitFor(t)
     private fun ActivityController<PasteActivity>.tap(t: String) = get().tap(t)
     private fun ActivityController<PasteActivity>.touch(x: Float, y: Float) = get().touch(x, y)
-    private fun ActivityController<PasteActivity>.closed(says: String) { until({ "pencere kapanmalı" }) { get().isFinishing }; assertEquals(says, ShadowToast.getTextOfLatestToast()) }
+    private fun ActivityController<PasteActivity>.closed(says: String?) { until({ "pencere kapanmalı" }) { get().isFinishing }; assertEquals(says, ShadowToast.getTextOfLatestToast()) }
     private fun ActivityController<PasteActivity>.queued(): List<DownloadEntity> = runBlocking { app.manager.let { m -> m.javaClass.getDeclaredField("dao").apply { isAccessible = true }.get(m) as com.nova.downloader.database.DownloadDao }.observeActive().first() }
 
     @Test fun `ayar kapaliyken sorulmadan iner`() {
@@ -100,7 +109,8 @@ class PickTest {
 
     @Test fun `secilen fotograflar onaylaninca iner`() {
         gate = CompletableDeferred()
-        val c = press(url("/p/7-0")); repeat(10) { idle() }; assertTrue("Okunurken pencere görünmez", c.nodes().isEmpty())
+        val c = press(url("/p/7-0")); repeat(8) { idle() }; assertTrue("Hızlı okunanda kutu görünmez", c.nodes().isEmpty())
+        c.waitFor(card); c.get().shot("sec-okunuyor")
         gate!!.complete(Unit); c.waitFor("Hangileri insin?"); repeat(20) { idle() }
         assertNotNull(c.find("7 fotoğraf · Kapadokya gezisi")); c.get().shot("sec-bos")
         // Seçim yokken onay düğmesi iş yapmaz.
@@ -118,23 +128,48 @@ class PickTest {
         assertEquals(listOf("/f0.jpg", "/f1.jpg", "/f2.jpg", "/v0.mp4").map(::url), c.queued().map { it.url }.sorted())
     }
 
-    @Test fun `tek fotografta pencere hic acilmaz`() {
+    @Test fun `tek fotografta secim acilmaz`() {
         for ((post, total) in listOf("1-0" to 1, "0-1" to 2, "1-1" to 4)) {
-            gate = CompletableDeferred(); val c = press(url("/p/$post")); repeat(20) { idle(); assertTrue(c.nodes().isEmpty()) }
-            gate!!.complete(Unit); until({ "pencere kapanmalı" }) { assertTrue(c.nodes().isEmpty()); c.get().isFinishing }
+            gate = CompletableDeferred(); val c = press(url("/p/$post")); c.waitFor(card)
+            gate!!.complete(Unit); until({ "pencere kapanmalı" }) { assertNull(c.find("Hangileri insin?")); c.get().isFinishing }
             c.closed("Zembil indiriyor: En iyi"); assertEquals(total, c.queued().size)
         }
     }
 
-    @Test fun `okunurken dokununca pencere acilmaz`() {
-        gate = CompletableDeferred()
-        val c = press(url("/p/1-0")); c.touch(200f, 300f); repeat(10) { idle() }; assertTrue(c.nodes().isEmpty()); assertFalse(c.get().isFinishing)
-        gate!!.complete(Unit); c.closed("Zembil indiriyor: En iyi"); assertTrue(c.nodes().isEmpty())
+    @Test fun `iki fotografta secim acilir`() {
+        val c = press(url("/p/2-0")); c.waitFor("2 fotoğraf · Kapadokya gezisi"); assertTrue(c.queued().isEmpty())
+        c.tap("Fotoğraf 2"); c.tap("İndir: 1 fotoğraf"); c.closed("Zembil indiriyor: 1 fotoğraf"); assertEquals(listOf(url("/f1.jpg")), c.queued().map { it.url })
     }
 
-    @Test fun `okunurken geri basinca indirme arkada surer`() {
+    /** Ekran donmaz: ilk dokunuşta pencere kalkar, okuma arkada biter ve seçim bildirimle sorulur. */
+    @Test fun `okunurken dokununca telefon birakilir secim bildirimle sorulur`() {
         gate = CompletableDeferred()
-        val d = press(url("/p/3-0")); d.get().onBackPressedDispatcher.onBackPressed(); d.closed("Zembil indiriyor: En iyi"); assertTrue(d.nodes().isEmpty())
+        val c = press(url("/p/2-0")); c.waitFor(card); c.touch(200f, 300f); assertTrue(c.get().isFinishing); assertNull(asked())
+        gate!!.complete(Unit); work(); until({ "bildirim gelmeli" }) { asked() != null }; assertTrue(c.queued().isEmpty())
+        assertEquals("2 fotoğraf bulundu", asked()!!.extras.getString("android.title"))
+        gate = null; broken = true // Yeniden okunursa hata çıkar; okunmuş sonuç kullanılmalı.
+        closeAll()
+        val again = Robolectric.buildActivity(PasteActivity::class.java, shadowOf(asked()!!.contentIntent).savedIntent).also { opened += it }
+        ShadowChoreographer.setPaused(false); again.create().start().resume().visible(); idle(); ShadowChoreographer.setPaused(true); again.windowFocusChanged(true)
+        again.waitFor("Hangileri insin?"); repeat(20) { idle() }; again.get().shot("sec-bildirim")
+        again.tap("Fotoğraf 1"); again.tap("İndir: 1 fotoğraf"); again.closed("Zembil indiriyor: 1 fotoğraf"); assertEquals(listOf(url("/f0.jpg")), c.queued().map { it.url })
+    }
+
+    @Test fun `okunurken geri basinca tek dosya arkada iner`() {
+        gate = CompletableDeferred()
+        val d = press(url("/p/1-0")); d.get().onBackPressedDispatcher.onBackPressed(); until({ "pencere kapanmalı" }) { d.get().isFinishing }
+        gate!!.complete(Unit); work(); assertEquals(1, d.queued().size); assertNull(asked())
+    }
+
+    @Test fun `bildirim kapaliyken birakilan baglanti sormadan iner`() {
+        shade.setNotificationsEnabled(false); gate = CompletableDeferred()
+        val d = press(url("/p/3-0")); d.waitFor(card); d.touch(200f, 300f); d.closed("Zembil indiriyor: En iyi")
+    }
+
+    @Test fun `okunurken vazgecilir ya da sormadan indirilir`() {
+        gate = CompletableDeferred()
+        press(url("/p/3-0")).let { it.tap("Vazgeç"); it.closed(null); assertTrue(it.get().bulk.items.value.isEmpty()) }
+        press(url("/p/3-0")).let { it.tap("Sormadan indir"); it.closed("Zembil indiriyor: En iyi") }
     }
 
     @Test fun `kisa yazilar kapaliyken sessizce iner`() {
@@ -150,9 +185,10 @@ class PickTest {
         page(big, ImageItem("https://s.com/kucuk.jpg", width = 300, height = 300)).copy(loose = false).let { assertEquals(it, BulkList.lead(it)) }
     }
 
-    @Test fun `okunurken ayrilinca indirme arkada surer`() {
+    @Test fun `okunurken ayrilinca arkada surer`() {
         gate = CompletableDeferred()
-        val c = press(url("/p/1-0")); c.userLeaving(); c.closed("Zembil indiriyor: En iyi")
+        val c = press(url("/p/1-0")); c.userLeaving(); assertTrue(run { until({ "kapanmalı" }) { c.get().isFinishing }; true })
+        gate!!.complete(Unit); work(); assertEquals(1, c.queued().size)
     }
 
     @Test fun `yalniz video veren sitede pencere acilmaz`() {
@@ -163,16 +199,16 @@ class PickTest {
     }
 
     @Test fun `vazgecince ve disina dokununca hicbir sey inmez`() {
-        press(url("/p/3-0")).let { it.tap("Fotoğraf 1"); it.tap("Vazgeç"); it.closed(LOOKING); assertTrue(it.queued().isEmpty()) }
+        press(url("/p/3-0")).let { it.tap("Fotoğraf 1"); it.tap("Vazgeç"); it.closed(null); assertTrue(it.queued().isEmpty()) }
         press(url("/p/3-0")).let { c ->
             c.waitFor("Hangileri insin?").boundsInRoot.let { c.touch(it.left + 4, it.top + 4) }; assertFalse("Pencerenin içine dokunmak kapatmaz", c.get().isFinishing)
-            c.touch(300f, 100f); c.closed(LOOKING); assertTrue(c.queued().isEmpty())
+            c.touch(300f, 100f); c.closed(null); assertTrue(c.queued().isEmpty())
         }
     }
 
     @Test fun `okunamayan baglanti pencere acmadan listede kalir`() {
         broken = true
-        val c = press(url("/p/3-0")); c.closed("Zembil: ${ErrorKind.LOGIN_REQUIRED.message}"); assertTrue(c.nodes().isEmpty())
+        val c = press(url("/p/3-0")); c.closed("İndirilemedi: ${ErrorKind.LOGIN_REQUIRED.message}"); assertNull(c.find("Hangileri insin?"))
         assertEquals(listOf(url("/p/3-0")), c.get().bulk.items.value.map { it.url })
     }
 

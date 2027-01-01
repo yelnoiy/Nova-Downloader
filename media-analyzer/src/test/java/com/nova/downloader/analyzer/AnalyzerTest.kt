@@ -4,6 +4,8 @@ import com.nova.downloader.core.*
 import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.*
+import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.flow.first
 import org.junit.*
 import org.junit.Assert.*
 
@@ -31,6 +33,21 @@ class AnalyzerTest {
         val v = m.videos.single()
         assertEquals(listOf("1080p", "720p"), v.qualities.map { it.label }); assertEquals(60, v.qualities[0].fps); assertEquals("H.264", v.qualities[0].codec)
         assertEquals(url("/oynat"), v.headers["Referer"])
+    }
+
+    @Test fun `eksik boyutlar ekrandayken olculur`() = runBlocking {
+        fun file(path: String, n: Int) { pages[path] = MockResponse().setHeader("Content-Type", "video/mp4").setBody("x".repeat(n)) }
+        file("/v.mp4", 700); file("/a.m4a", 300); file("/p0.ts", 100); file("/p1.ts", 300)
+        pages["/l.m3u8"] = MockResponse().setHeader("Content-Type", "application/vnd.apple.mpegurl").setBody("#EXTM3U\n#EXTINF:10,\np0.ts\n#EXTINF:10,\np1.ts\n#EXT-X-ENDLIST\n")
+        val q = listOf(Quality(1080, sizeBytes = 5, sizeIsEstimate = true, measure = listOf(url("/v.mp4"), url("/a.m4a"))), Quality(720, measure = listOf(url("/l.m3u8"))), Quality(480, sizeBytes = 9, sizeIsEstimate = true, measure = listOf(url("/yok"))), Quality(360, sizeBytes = 8))
+        val site = object : PlatformAdapter {
+            override val id = "o"; override val displayName = "O"; override val section = Section.VIDEO; override fun matches(url: String) = true
+            override suspend fun analyze(url: String) = MediaAnalysis(url, MediaKind.VIDEO, "V", "O", videos = listOf(VideoSource("a", url, "V", Transport.YTDLP, q)))
+        }
+        val s = AnalysisSession(UniversalAnalyzer(PageFetcher(OkHttpClient()), setOf(site)), object : PageSniffer { override suspend fun sniff(url: String) = null })
+        s.submit("https://o.com/v", Section.VIDEO)
+        val done = withTimeout(10_000) { s.state(Section.VIDEO).first { (it as? AnalysisState.Ready)?.media?.videos?.get(0)?.qualities?.all { q -> q.measure.isEmpty() } == true } as AnalysisState.Ready }.media.videos[0].qualities
+        assertEquals(listOf<Long?>(1000, 400, 9, 8), done.map { it.sizeBytes }); assertEquals(listOf(false, true, true, false), done.map { it.sizeIsEstimate })
     }
 
     @Test fun `uzantisiz ve yanlis turle gelen m3u8 taninir`() = runBlocking {

@@ -178,6 +178,7 @@ fun SettingsScreen(
                     if (s.imageFolderUri.isNotEmpty()) GhostButton("Kaldır", { set { it.copy(imageFolderUri = "", imageFolderLabel = "") } })
                 }
                 Text("Seçtiğin klasöre dosyalar doğrudan konur, içinde alt klasör açılmaz.", style = MaterialTheme.typography.bodySmall, color = nova.muted)
+                SwitchRow("Kilitli klasörde kategoriler", "Fotoğraflar, videolar ve sesler ayrı ayrı gösterilebilir. Kapatırsan hepsi tek listede durur.", s.vaultGroups) { v -> set { it.copy(vaultGroups = v) } }
                 SwitchRow("Klasörde varsa haber ver", "İndirmeden önce seçtiğin klasöre bakılır, geçmişe değil. Dosyayı sildiysen ya da adını değiştirdiysen uyarı çıkmaz.", s.warnTwin) { v -> set { it.copy(warnTwin = v) } }
                 Template("Video adı", s.videoTemplate) { v -> set { it.copy(videoTemplate = v) } }
                 Template("Görsel adı", s.imageTemplate) { v -> set { it.copy(imageTemplate = v) } }

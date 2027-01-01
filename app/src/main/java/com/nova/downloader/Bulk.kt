@@ -198,7 +198,7 @@ class BulkList @Inject constructor(private val session: AnalysisSession, private
             if (!m.loose || m.images.size < 2) return m
             fun area(i: ImageItem) = i.width?.let { w -> i.height?.let { h -> w.toLong() * h } }
             val most = m.images.mapNotNull(::area).maxOrNull() ?: return m
-            val main = m.images.filter { i -> area(i).let { it == null || it * 4 >= most } }.groupBy { SIZE.replace(it.url, "") }.values.map { g -> g.maxBy { area(it) ?: 0L } }
+            val main = m.images.filter { i -> area(i).let { it == null || it * 9 >= most } }.groupBy { SIZE.replace(it.url, "") }.values.map { g -> g.maxBy { area(it) ?: 0L } }
             return if (main.size == 1) m.copy(images = main) else m
         }
 

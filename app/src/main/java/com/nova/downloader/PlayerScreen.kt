@@ -40,12 +40,15 @@ import com.nova.downloader.core.FileTypes
 import com.nova.downloader.ui.*
 
 data class PlayerRequest(val url: String, val title: String, val headers: Map<String, String> = emptyMap(), /** adres, dosya adı */ val subtitles: List<Pair<String, String>> = emptyList(), /** Kilitli klasörden açıldı. */ val secret: Boolean = false, /** Sesi ayrı duran önizlemelerde sesin adresi. */ val audio: String? = null)
-data class ViewItem(val url: String, val thumb: String, val headers: Map<String, String>)
+data class ViewItem(val url: String, val thumb: String, val headers: Map<String, String>, /** Videoysa oynatılacak dosya. */ val video: PlayerRequest? = null, /** Telefondaki dosya; videonun kapağı ondan okunur. */ val file: java.io.File? = null)
 data class ViewerRequest(val items: List<ViewItem>, val start: Int, val secret: Boolean = false)
+
+@Composable
+fun PlayerScreen(r: PlayerRequest, onClose: () -> Unit) = Box(Modifier.fillMaxSize().background(Color.Black)) { VideoBox(r); TopBar(r.title, onClose) }
 
 @OptIn(UnstableApi::class)
 @Composable
-fun PlayerScreen(r: PlayerRequest, onClose: () -> Unit) {
+private fun VideoBox(r: PlayerRequest) {
     val context = LocalContext.current
     var position by rememberSaveable(r.url) { mutableLongStateOf(0L) }
     var error by remember(r) { mutableStateOf(false) }
@@ -65,7 +68,6 @@ fun PlayerScreen(r: PlayerRequest, onClose: () -> Unit) {
     LifecycleResumeEffect(player) { onPauseOrDispose { player.pause() } }
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         AndroidView({ PlayerView(it).apply { keepScreenOn = true; setShowSubtitleButton(true) } }, Modifier.fillMaxSize(), update = { it.player = player }, onRelease = { it.player = null })
-        TopBar(r.title, onClose)
         if (error) Notice("Bu dosya telefonun oynatıcısında açılamadı. Biçimi desteklenmiyor ya da bağlantının süresi dolmuş olabilir.", Modifier.align(Alignment.Center).padding(24.dp).background(Color.Black))
     }
 }
@@ -80,8 +82,14 @@ private fun TopBar(title: String, onClose: () -> Unit) = Row(Modifier.statusBars
 fun ViewerScreen(r: ViewerRequest, onClose: () -> Unit) {
     val pager = rememberPagerState(r.start) { r.items.size }
     Box(Modifier.fillMaxSize().background(Color.Black)) {
-        HorizontalPager(pager, Modifier.fillMaxSize(), key = { it }) { i -> Zoomable(r.items[i], pager.currentPage == i) }
-        TopBar("${pager.currentPage + 1} / ${r.items.size}", onClose)
+        HorizontalPager(pager, Modifier.fillMaxSize(), key = { it }) { i ->
+            val item = r.items[i]
+            // Aynı anda tek oynatıcı çalışır: yalnızca üzerinde durulan sayfada.
+            if (item.video == null) Zoomable(item, pager.currentPage == i) else if (pager.settledPage == i) VideoBox(item.video)
+            else item.file?.let { NetImage(LocalCover(it), null, Modifier.fillMaxSize(), scale = ContentScale.Fit) }
+        }
+        val at = "${pager.currentPage + 1} / ${r.items.size}"
+        TopBar(r.items[pager.currentPage].video?.let { "$at · ${it.title}" } ?: at, onClose)
     }
 }
 
